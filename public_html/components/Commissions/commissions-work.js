@@ -1,0 +1,662 @@
+/**
+ * commissions-work.js
+ *
+ * Zakładka „Do wykonania" (/commissions) — wszystkie otwarte zlecenia
+ * (aktywne + ukończone) jako wiersze URZĄDZEŃ (urządzenie + wersja BOM),
+ * rozwijane do wierszy zleceń. Admin: wiersze urządzeń pod nagłówkami
+ * zleceniobiorców.
+ *
+ * Dane są wczytywane RAZ (get-commissions.php, do 500 zleceń); filtry
+ * (wyszukiwarka, typ, zleceniobiorca, priorytet) działają po stronie
+ * klienta, bez zapytań.
+ *
+ * Publiczne API: window.CommissionsWork = { activate, reload, isLoaded }
+ *
+ * Zależności: jQuery, bootstrap-select, COMPONENTS_PATH, setAlert (header.js).
+ * Funkcje czyste (grupowanie, filtry, plural, wariant) są w CommissionsWork._pure
+ * — bez dostępu do DOM.
+ */
+(function (root) {
+    'use strict';
+
+    // =====================================================================
+    // Funkcje czyste
+    // =====================================================================
+
+    function plural(n, one, few, many) {
+        const a = Math.abs(n);
+        if (a === 1) return one;
+        const l = a % 10;
+        const l2 = a % 100;
+        if (l >= 2 && l <= 4 && (l2 < 12 || l2 > 14)) return few;
+        return many;
+    }
+
+    function escapeHtml(value) {
+        if (value === null || value === undefined) return '';
+        return String(value)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    // Małe litery, bez znaków diakrytycznych (ł nie rozkłada się w NFD).
+    function norm(value) {
+        return String(value === null || value === undefined ? '' : value)
+            .toLowerCase()
+            .replace(/ł/g, 'l')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '');
+    }
+
+    function num(value) {
+        const n = parseFloat(value);
+        return isNaN(n) ? 0 : n;
+    }
+
+    // 19494 → „19 494" (spacja nierozdzielająca; pl-PL nie grupuje 4 cyfr).
+    function formatNumber(value) {
+        const n = Math.round(num(value) * 100) / 100;
+        const neg = n < 0;
+        const parts = String(Math.abs(n)).split('.');
+        const int = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, '\u00A0');
+        return (neg ? '-' : '') + int + (parts[1] ? ',' + parts[1] : '');
+    }
+
+    function commissionCountLabel(n) {
+        return n + ' ' + plural(n, 'zlecenie', 'zlecenia', 'zleceń');
+    }
+
+    function deviceCountLabel(n) {
+        return n + ' ' + plural(n, 'urządzenie', 'urządzenia', 'urządzeń');
+    }
+
+    function stripTags(html) {
+        const s = String(html === null || html === undefined ? '' : html);
+        if (typeof root.$ === 'function' && root.document) {
+            return root.$('<div>').html(s.replace(/<br\s*\/?>/gi, ' ')).text();
+        }
+        return s.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]*>/g, '')
+            .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
+    }
+
+    /**
+     * „ Wersja: <b>A</b>" → „Wersja A";
+     * „Laminat: FR4 Wersja: <b>B</b>" → „Laminat FR4 · Wersja B".
+     */
+    function variantText(html) {
+        let s = stripTags(html).replace(/\s+/g, ' ').trim();
+        if (s === '') return '';
+        s = s.replace(/(Laminat|Wersja)\s*:\s*/gi, '$1 ');
+        s = s.replace(/\s+(?=Wersja\b)/g, ' · ').replace(/^\s*·\s*/, '');
+        return s.replace(/\s+/g, ' ').trim();
+    }
+
+    function splitIds(value) {
+        return String(value === null || value === undefined ? '' : value)
+            .split(',').map(function (v) { return v.trim(); })
+            .filter(function (v) { return v !== ''; });
+    }
+
+    /**
+     * Dodaje do karty pola pomocnicze: _variant, _hay, _id, _recv (tablica id).
+     *
+     * Numer zlecenia NIE jest w _hay: inaczej pojedyncza cyfra z wyszukiwania
+     * („4 portowy") trafiałaby w każde zlecenie, którego numer ją zawiera
+     * (#284, #254…). Numer pasuje tylko jako całe słowo: „292" albo „#292".
+     */
+    function prepareCard(card) {
+        const variant = variantText(card.deviceLaminateAndVersion);
+        card._variant = variant;
+        card._recv = splitIds(card.receivers);
+        card._id = card.id === undefined || card.id === null ? '' : String(card.id);
+        card._hay = norm(
+            (card.deviceName || '') + ' ' + (card.deviceDescription || '') + ' ' + variant
+        );
+        return card;
+    }
+
+    function wordMatches(card, word) {
+        if (card._hay.indexOf(word) !== -1) return true;
+        return card._id !== '' && (word === card._id || word === '#' + card._id);
+    }
+
+    /**
+     * filters: { words: [norm...], type: 'all'|'sku'|'tht'|'smd',
+     *            receivers: ['12',...], priorities: ['critical',...] }
+     */
+    function matchCard(card, filters) {
+        if (filters.type && filters.type !== 'all' && String(card.deviceType) !== filters.type) {
+            return false;
+        }
+        if (filters.priorities && filters.priorities.length
+            && filters.priorities.indexOf(String(card.priority)) === -1) {
+            return false;
+        }
+        if (filters.receivers && filters.receivers.length) {
+            const ids = card._recv || splitIds(card.receivers);
+            let hit = false;
+            for (let i = 0; i < ids.length; i++) {
+                if (filters.receivers.indexOf(ids[i]) !== -1) { hit = true; break; }
+            }
+            if (!hit) return false;
+        }
+        if (filters.words && filters.words.length) {
+            for (let j = 0; j < filters.words.length; j++) {
+                if (!wordMatches(card, filters.words[j])) return false;
+            }
+        }
+        return true;
+    }
+
+    function filterCards(cards, filters) {
+        return cards.filter(function (card) { return matchCard(card, filters); });
+    }
+
+    function searchWords(text) {
+        const t = norm(text).trim();
+        return t === '' ? [] : t.split(/\s+/);
+    }
+
+    /**
+     * Grupuje karty w wiersze urządzeń (urządzenie + BOM), w kolejności
+     * pierwszego wystąpienia.
+     */
+    function groupDevices(cards, prefix) {
+        const order = [];
+        const map = Object.create(null);
+
+        cards.forEach(function (card) {
+            const base = String(card.deviceType) + ':' + String(card.deviceBomId);
+            const key = (prefix ? prefix + '|' : '') + base;
+            let g = map[key];
+            if (!g) {
+                g = {
+                    groupKey: key,
+                    deviceType: String(card.deviceType),
+                    deviceBomId: card.deviceBomId,
+                    deviceName: card.deviceName,
+                    deviceDescription: card.deviceDescription,
+                    deviceVariant: card._variant || '',
+                    color: card.color,
+                    count: 0,
+                    qtyOutstanding: 0,
+                    qtyOrdered: 0,
+                    qtyProduced: 0,
+                    items: []
+                };
+                map[key] = g;
+                order.push(g);
+            }
+            g.count++;
+            g.qtyOutstanding += num(card.qtyOutstanding);
+            g.qtyOrdered += num(card.quantity);
+            g.qtyProduced += num(card.quantityProduced);
+            g.items.push(card);
+        });
+
+        return order;
+    }
+
+    /**
+     * Zwraca [{ key, name, count, qtyOutstanding, devices: [...] }].
+     * Nie-admin: jeden blok bez nazwy (key '', name '').
+     */
+    function groupAll(cards, isAdmin) {
+        if (!isAdmin) {
+            return [{
+                key: '', name: '', count: cards.length,
+                qtyOutstanding: cards.reduce(function (s, c) { return s + num(c.qtyOutstanding); }, 0),
+                devices: groupDevices(cards, '')
+            }];
+        }
+
+        const order = [];
+        const map = Object.create(null);
+
+        cards.forEach(function (card) {
+            const key = String(card.receivers === null || card.receivers === undefined ? '' : card.receivers);
+            if (!map[key]) {
+                const name = String(card.receiversName || '').trim() || 'Bez odbiorcy';
+                map[key] = { key: key, name: name, cards: [] };
+                order.push(map[key]);
+            }
+            map[key].cards.push(card);
+        });
+
+        return order.map(function (r) {
+            return {
+                key: r.key,
+                name: r.name,
+                count: r.cards.length,
+                qtyOutstanding: r.cards.reduce(function (s, c) { return s + num(c.qtyOutstanding); }, 0),
+                devices: groupDevices(r.cards, r.key)
+            };
+        });
+    }
+
+    function buildSummary(shown, total, deviceRows, qty, filtered, truncated, limit) {
+        const tail = deviceCountLabel(deviceRows) + ' · ' + formatNumber(qty) + ' szt. do wykonania';
+        let text;
+        if (filtered) {
+            text = 'Pokazano ' + shown + ' z ' + total + ' ' + plural(total, 'zlecenia', 'zleceń', 'zleceń')
+                + ' · ' + tail;
+        } else {
+            text = commissionCountLabel(total) + ' · ' + tail;
+        }
+        if (truncated) text += ' · pokazano pierwsze ' + limit;
+        return text;
+    }
+
+    const pure = {
+        plural: plural, escapeHtml: escapeHtml, norm: norm, formatNumber: formatNumber,
+        variantText: variantText, prepareCard: prepareCard, matchCard: matchCard,
+        filterCards: filterCards, searchWords: searchWords, groupDevices: groupDevices,
+        groupAll: groupAll, buildSummary: buildSummary,
+        commissionCountLabel: commissionCountLabel, deviceCountLabel: deviceCountLabel
+    };
+
+    // Node (harness testowy) — bez DOM.
+    if (typeof module !== 'undefined' && module.exports && typeof root.$ !== 'function') {
+        module.exports = { _pure: pure };
+        return;
+    }
+
+    // =====================================================================
+    // Warstwa DOM
+    // =====================================================================
+
+    const $ = root.$;
+    const LIMIT = 500;
+    const TYPE_LABELS = { sku: 'SKU', tht: 'THT', smd: 'SMD' };
+
+    const state = {
+        cards: [],
+        loaded: false,
+        loading: false,
+        failed: false,
+        seq: 0,
+        isAdmin: false,
+        hasNextPage: false,
+        type: 'all',
+        openKeys: Object.create(null),
+        searchTimer: null,
+        templates: Object.create(null),
+        bound: false
+    };
+
+    function templateParts(name) {
+        if (state.templates[name]) return state.templates[name];
+        const $tpl = $('script[data-template="' + name + '"]');
+        state.templates[name] = $tpl.length ? $tpl.text().split(/\$\{(.+?)\}/g) : [];
+        return state.templates[name];
+    }
+
+    function renderTemplate(name, data) {
+        const parts = templateParts(name);
+        if (!parts.length) return '';
+        return parts.map(function (token, i) {
+            if (i % 2 === 0) return token;
+            return escapeHtml(data[token.trim()]);
+        }).join('');
+    }
+
+    function readFilters() {
+        const rawSearch = String($('#workSearch').val() || '');
+        const recv = $('#workReceiver').length ? $('#workReceiver').val() : [];
+        const prio = $('#workPriority').val();
+        return {
+            words: searchWords(rawSearch),
+            type: state.type,
+            receivers: Array.isArray(recv) ? recv.map(String) : [],
+            priorities: Array.isArray(prio) ? prio.map(String) : []
+        };
+    }
+
+    function isFiltered(f) {
+        return f.words.length > 0 || f.type !== 'all' || f.receivers.length > 0 || f.priorities.length > 0;
+    }
+
+    function refreshPicker($el) {
+        if (!$el.length || typeof $.fn.selectpicker !== 'function') return;
+        try { $el.selectpicker('refresh'); } catch (err) { /* brak pickera */ }
+    }
+
+    function emptyHtml(icon, tone, title, text, actions) {
+        return '<div class="rx-empty">'
+            + '<div class="rx-empty-icon' + (tone ? ' rx-empty-icon--' + tone : '') + '">'
+            + '<i class="bi ' + icon + '"></i></div>'
+            + '<div class="rx-empty-title">' + title + '</div>'
+            + (text ? '<div class="rx-empty-text">' + text + '</div>' : '')
+            + (actions ? '<div class="d-flex justify-content-center mt-2">' + actions + '</div>' : '')
+            + '</div>';
+    }
+
+    function showStatus(html) {
+        $('#workList').addClass('d-none').empty();
+        $('#workStatus').removeClass('d-none').html(html);
+    }
+
+    function showList() {
+        $('#workStatus').addClass('d-none').empty();
+        $('#workList').removeClass('d-none');
+    }
+
+    function populateReceivers() {
+        const $sel = $('#workReceiver');
+        if (!$sel.length) return;
+
+        const selected = ($sel.val() || []).map(String);
+        const seen = Object.create(null);
+        const list = [];
+
+        state.cards.forEach(function (card) {
+            const ids = card._recv;
+            const names = String(card.receiversName || '').split(',').map(function (s) { return s.trim(); });
+            ids.forEach(function (id, i) {
+                if (seen[id]) return;
+                seen[id] = true;
+                list.push({ id: id, name: names[i] || names[0] || ('#' + id) });
+            });
+        });
+
+        list.sort(function (a, b) { return a.name.localeCompare(b.name, 'pl'); });
+
+        $sel.html(list.map(function (r) {
+            return '<option value="' + escapeHtml(r.id) + '">' + escapeHtml(r.name) + '</option>';
+        }).join(''));
+        $sel.val(selected.filter(function (id) { return seen[id]; }));
+        refreshPicker($sel);
+    }
+
+    // ---- Render -----------------------------------------------------------
+
+    function deviceRowHtml(g) {
+        return renderTemplate('workDeviceRow', {
+            groupKey: g.groupKey,
+            deviceType: g.deviceType,
+            deviceTypeLabel: TYPE_LABELS[g.deviceType] || String(g.deviceType).toUpperCase(),
+            deviceName: g.deviceName,
+            deviceDescription: g.deviceDescription,
+            deviceVariant: g.deviceVariant,
+            commissionCountLabel: commissionCountLabel(g.count),
+            qtyOutstandingTotal: formatNumber(g.qtyOutstanding),
+            qtyOrderedTotal: formatNumber(g.qtyOrdered),
+            qtyProducedTotal: formatNumber(g.qtyProduced),
+            deviceBomId: g.deviceBomId,
+            color: g.color
+        });
+    }
+
+    function render() {
+        if (!state.loaded) return;
+
+        const total = state.cards.length;
+        const filters = readFilters();
+        const filtered = isFiltered(filters);
+
+        $('#workClear').toggleClass('d-none', !filtered);
+        $('#workTypeSeg [data-type]').each(function () {
+            const on = $(this).attr('data-type') === state.type;
+            $(this).toggleClass('is-active', on).attr('aria-pressed', on ? 'true' : 'false');
+        });
+
+        if (total === 0) {
+            $('#workSummary').text('');
+            $('#workExpandAll').addClass('d-none');
+            showStatus(emptyHtml('bi-inbox', '', 'Brak otwartych zleceń',
+                'Gdy ktoś zleci Ci produkcję, pojawi się tutaj.', ''));
+            return;
+        }
+
+        const shownCards = filterCards(state.cards, filters);
+        const blocks = groupAll(shownCards, state.isAdmin);
+
+        let deviceRows = 0;
+        let qty = 0;
+        blocks.forEach(function (b) {
+            deviceRows += b.devices.length;
+            b.devices.forEach(function (d) { qty += d.qtyOutstanding; });
+        });
+
+        $('#workSummary').text(buildSummary(
+            shownCards.length, total, deviceRows, qty, filtered, state.hasNextPage, LIMIT
+        ));
+
+        if (shownCards.length === 0) {
+            $('#workExpandAll').addClass('d-none');
+            showStatus(emptyHtml('bi-search', '', 'Nic nie pasuje do wyszukiwania',
+                'Zmień kryteria albo wyczyść filtry.',
+                '<button type="button" class="btn btn-sm rx-btn-quiet js-work-clear">'
+                + '<i class="bi bi-x-circle"></i> Wyczyść filtry</button>'));
+            return;
+        }
+
+        const autoExpand = filters.words.length > 0 || deviceRows <= 3;
+        const $list = $('#workList');
+        $list.empty();
+
+        blocks.forEach(function (block) {
+            if (state.isAdmin) {
+                $list.append(renderTemplate('workGroupHead', {
+                    receiverName: block.name,
+                    commissionCountLabel: commissionCountLabel(block.count),
+                    qtyOutstandingTotal: formatNumber(block.qtyOutstanding)
+                }));
+            }
+
+            block.devices.forEach(function (g) {
+                const $target = $($.parseHTML($.trim(deviceRowHtml(g)))).filter('.cx-wd').first();
+                $target.find('.cx-wd-items').first().html(g.items.map(function (card) {
+                    return renderTemplate('workCommissionRow', card);
+                }).join(''));
+
+                const open = autoExpand || state.openKeys[g.groupKey] === true;
+                $target.toggleClass('is-open', open);
+                $target.find('.cx-wd-row').first().attr('aria-expanded', open ? 'true' : 'false');
+                $list.append($target);
+            });
+        });
+
+        showList();
+        updateExpandAllLabel();
+    }
+
+    function updateExpandAllLabel() {
+        const $all = $('#workList .cx-wd');
+        const $btn = $('#workExpandAll');
+        if (!$all.length) {
+            $btn.addClass('d-none');
+            return;
+        }
+        const allOpen = $all.filter('.is-open').length === $all.length;
+        $btn.removeClass('d-none').text(allOpen ? 'Zwiń wszystkie' : 'Rozwiń wszystkie')
+            .data('allOpen', allOpen);
+    }
+
+    function setRowOpen($wd, open) {
+        $wd.toggleClass('is-open', open);
+        $wd.find('.cx-wd-row').first().attr('aria-expanded', open ? 'true' : 'false');
+        const key = String($wd.attr('data-group-key') || '');
+        if (open) state.openKeys[key] = true;
+        else delete state.openKeys[key];
+    }
+
+    function toggleRow($wd) {
+        setRowOpen($wd, !$wd.hasClass('is-open'));
+        updateExpandAllLabel();
+    }
+
+    function toggleAll() {
+        const $all = $('#workList .cx-wd');
+        if (!$all.length) return;
+        const allOpen = $all.filter('.is-open').length === $all.length;
+        $all.each(function () { setRowOpen($(this), !allOpen); });
+        updateExpandAllLabel();
+    }
+
+    // ---- Wczytywanie ----------------------------------------------------
+
+    function endpoint() {
+        let base = '';
+        try { base = COMPONENTS_PATH; } catch (err) { base = ''; }
+        return base + '/Commissions/get-commissions.php';
+    }
+
+    function alertError(msg) {
+        if (typeof root.setAlert === 'function') root.setAlert(msg, 'danger');
+    }
+
+    function load() {
+        if (state.loading) return;
+        state.loading = true;
+        const seq = ++state.seq;
+
+        $('#workPanel').addClass('is-loading');
+        $('#workRefresh').prop('disabled', true);
+
+        if (!state.loaded) {
+            showStatus(emptyHtml('bi-hourglass-split', '', 'Ładowanie…', '', ''));
+        }
+
+        $.ajax({
+            type: 'POST',
+            url: endpoint(),
+            dataType: 'json',
+            data: {
+                states: ['active', 'completed'],
+                states_set: 1,
+                sort: 'priority',
+                items_per_page: LIMIT,
+                page: 1,
+                group_together: 0,
+                device_type: '',
+                device_id: 0,
+                laminate_id: 0,
+                version: '',
+                warehouse_from: 0,
+                warehouse_to: 0,
+                search: '',
+                date_from: '',
+                date_to: ''
+            }
+        })
+        .done(function (res) {
+            if (seq !== state.seq) return;
+            if (!res || !Array.isArray(res.commissions)) {
+                fail((res && res.error) || 'Błąd podczas ładowania zleceń.');
+                return;
+            }
+
+            state.cards = res.commissions.map(prepareCard);
+            state.isAdmin = !!(res.scope && res.scope.isAdmin === true);
+            state.hasNextPage = !!res.hasNextPage;
+            state.loaded = true;
+            state.failed = false;
+
+            $('#openCountBadge').text(state.cards.length);
+            populateReceivers();
+            render();
+        })
+        .fail(function (xhr) {
+            if (seq !== state.seq) return;
+            fail((xhr && xhr.responseJSON && xhr.responseJSON.error) || 'Błąd podczas ładowania zleceń.');
+        })
+        .always(function () {
+            if (seq !== state.seq) return;
+            state.loading = false;
+            $('#workPanel').removeClass('is-loading');
+            $('#workRefresh').prop('disabled', false);
+        });
+    }
+
+    function fail(msg) {
+        state.failed = true;
+        alertError(msg);
+        $('#workSummary').text('Lista niedostępna.');
+        $('#workExpandAll').addClass('d-none');
+        showStatus(emptyHtml('bi-exclamation-octagon', 'danger', 'Nie udało się wczytać zleceń',
+            escapeHtml(msg),
+            '<button type="button" class="btn btn-sm rx-btn-quiet js-work-retry">'
+            + '<i class="bi bi-arrow-clockwise"></i> Spróbuj ponownie</button>'));
+    }
+
+    // ---- Zdarzenia ------------------------------------------------------
+
+    function clearFilters() {
+        clearTimeout(state.searchTimer);
+        $('#workSearch').val('');
+        state.type = 'all';
+        if ($('#workReceiver').length) {
+            $('#workReceiver').val([]);
+            refreshPicker($('#workReceiver'));
+        }
+        $('#workPriority').val([]);
+        refreshPicker($('#workPriority'));
+        render();
+    }
+
+    function bind() {
+        if (state.bound) return;
+        state.bound = true;
+
+        $('#workSearch').on('input', function () {
+            clearTimeout(state.searchTimer);
+            state.searchTimer = setTimeout(render, 150);
+        }).on('keydown', function (e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                clearTimeout(state.searchTimer);
+                render();
+            } else if (e.key === 'Escape') {
+                e.preventDefault();
+                clearTimeout(state.searchTimer);
+                $(this).val('');
+                render();
+            }
+        });
+
+        $('#workTypeSeg').on('click', '[data-type]', function () {
+            const type = $(this).attr('data-type');
+            if (type === state.type) return;
+            state.type = type;
+            render();
+        });
+
+        $('#workReceiver, #workPriority').on('change', render);
+
+        $('#workExpandAll').on('click', toggleAll);
+        $('#workRefresh').on('click', load);
+        $('#workClear').on('click', clearFilters);
+
+        $(document).on('click', '.js-work-clear', clearFilters);
+        $(document).on('click', '.js-work-retry', load);
+
+        $('#workList').on('click', '.cx-wd-row', function (e) {
+            if ($(e.target).closest('.cx-wd-launch, .dropdown').length) return;
+            toggleRow($(this).closest('.cx-wd'));
+        }).on('keydown', '.cx-wd-row', function (e) {
+            if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
+            if ($(e.target).closest('.cx-wd-launch, .dropdown').length) return;
+            e.preventDefault();
+            toggleRow($(this).closest('.cx-wd'));
+        });
+    }
+
+    $(function () { bind(); });
+
+    root.CommissionsWork = {
+        // Wejście w zakładkę: pierwszy raz wczytuje, potem tylko renderuje.
+        activate: function () {
+            bind();
+            if (!state.loaded && !state.loading) load();
+            else render();
+        },
+        // Ponowne pobranie danych z serwera.
+        reload: function () { load(); },
+        isLoaded: function () { return state.loaded; },
+        _pure: pure
+    };
+})(typeof window !== 'undefined' ? window : globalThis);

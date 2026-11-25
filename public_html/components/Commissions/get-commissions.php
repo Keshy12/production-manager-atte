@@ -154,7 +154,10 @@ try {
     $groupTogether  = (string)($post['group_together'] ?? '0') === '1';
     $page           = max(1, (int)($post['page'] ?? 1));
     $itemsPerPage   = array_key_exists('items_per_page', $post) ? (int)$post['items_per_page'] : 20;
-    $itemsPerPage   = max(1, min(50, $itemsPerPage));
+    // Do 500: zakładka „Do wykonania" pobiera wszystkie otwarte zlecenia
+    // jednym zapytaniem i filtruje/grupuje je po stronie klienta (zbiór
+    // otwartych zleceń jest mały). Historia stronicuje po 20.
+    $itemsPerPage   = max(1, min(500, $itemsPerPage));
     $offset = ($page - 1) * $itemsPerPage;
 
     // --- sortowanie ---------------------------------------------------------
@@ -649,6 +652,8 @@ try {
             "deviceName" => $deviceNameMap[$type][$deviceId] ?? '',
             "deviceType" => $type,
             "deviceBomId" => (int)$bomId,
+            // Id urządzenia w list__<typ> (nie BOM) — grupowanie po urządzeniu.
+            "deviceId" => (int)$deviceId,
             "deviceLaminateAndVersion" => $deviceLaminateAndVersion,
             "state" => $state,
             "stateId" => $stateNumeric,
