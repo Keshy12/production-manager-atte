@@ -273,7 +273,7 @@ $paginationRenderer = new PaginationRenderer($currentPage, $totalItems, $itemsPe
 
     <div class="rx-panel cx-panel" id="commissionsPanel">
         <div id="commissionsStatus" aria-live="polite"></div>
-        <div class="d-flex flex-wrap justify-content-center" id="container"></div>
+        <div id="container"></div>
     </div>
 
     <div id="paginationBottom"></div>
