@@ -195,15 +195,6 @@
     transition: transform .15s ease, box-shadow .15s ease;
 }
 
-/* Wąska karta: długie nazwy i nagłówki tabel mogą się łamać. */
-.cx-page #container > .card .card-header { overflow-wrap: anywhere; }
-.cx-page #container > .card .card-body { padding: .75rem; }
-.cx-page #container > .card .table th {
-    font-size: .75rem;
-    padding: .3rem .25rem;
-    overflow-wrap: anywhere;
-}
-
 /* Hover: lekkie uniesienie. Lewy pasek priorytetu (inline box-shadow)
    odtwarzamy ze zmiennej --cx-prio, żeby nie zniknął. !important bije
    inline style. Anulowane karty zachowują inline opacity/grayscale. */
@@ -226,3 +217,175 @@
 @media (max-width: 575.98px) {
     .cx-page #container { grid-template-columns: 1fr; padding: .5rem; }
 }
+
+
+/* ---- Karta zlecenia (cx-commission) -------------------------------- */
+
+/* Jedna biała powierzchnia dla każdej karty; stan niesie podpisana plakietka,
+   a lewy pasek (--cx-prio) to osobny kanał: priorytet. */
+.cx-page .cx-commission {
+    --cx-t-bg: #e8f1ff; --cx-t-ink: #0050a6; --cx-t-dot: #007bff;
+    background: #fff;
+    text-align: left;
+    color: var(--rx-ink);
+}
+.cx-page .cx-tone--active    { --cx-t-bg: #e8f1ff; --cx-t-ink: #0050a6; --cx-t-dot: #007bff; }
+.cx-page .cx-tone--completed { --cx-t-bg: #e6f5eb; --cx-t-ink: #1b6e30; --cx-t-dot: #28a745; }
+.cx-page .cx-tone--returned  { --cx-t-bg: #eef1f4; --cx-t-ink: #4a5560; --cx-t-dot: #8a95a1; }
+.cx-page .cx-tone--cancelled { --cx-t-bg: #fdecee; --cx-t-ink: #a71d2a; --cx-t-dot: #dc3545; }
+
+/* Nagłówek */
+.cx-page .cx-head { padding: .75rem .85rem .6rem; border-bottom: 1px solid var(--rx-line); }
+.cx-page .cx-head-top { display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem; }
+.cx-page .cx-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+}
+.cx-page .cx-state {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: .3rem;
+    padding: .1rem .5rem;
+    border-radius: 999px;
+    background: var(--cx-t-bg);
+    color: var(--cx-t-ink);
+    font-size: .7rem;
+    font-weight: 600;
+    line-height: 1.5;
+    white-space: nowrap;
+}
+.cx-page .cx-state-dot { width: .45rem; height: .45rem; border-radius: 50%; background: var(--cx-t-dot); }
+
+.cx-page .cx-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .1rem .6rem;
+    margin-top: .2rem;
+    font-size: .8rem;
+    color: var(--rx-muted);
+    overflow-wrap: anywhere;
+}
+/* Wersja przychodzi z backendu jako HTML (" Wersja: <b>A</b>"): spacja
+   na początku znika we flexie, a pogrubienie wyciszamy. */
+.cx-page .cx-ver b { font-weight: inherit; color: var(--rx-ink); }
+.cx-page .cx-ver:empty { display: none; }
+
+.cx-page .cx-head-sub { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-top: .35rem; }
+.cx-page .cx-desc-toggle {
+    padding: 0;
+    border: 0;
+    background: none;
+    font-size: .8rem;
+    color: var(--rx-muted);
+    cursor: pointer;
+}
+.cx-page .cx-desc-toggle:hover { color: var(--rx-ink); }
+.cx-page .cx-desc-toggle:focus-visible { outline: 2px solid var(--rx-accent); outline-offset: 2px; border-radius: .2rem; }
+.cx-page .cx-desc-toggle .bi { font-size: .7rem; display: inline-block; transition: transform .15s ease; }
+.cx-page .cx-desc-toggle:not(.collapsed) .bi { transform: rotate(180deg); }
+.cx-page .cx-desc { margin-top: .4rem; font-size: .8rem; color: var(--rx-muted); overflow-wrap: anywhere; }
+
+/* Chip priorytetu: tylko Pilny / Krytyczny; reszta to szum. */
+.cx-page .cx-prio-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: .3rem;
+    padding: .05rem .5rem;
+    border: 1px solid var(--rx-line);
+    border-radius: 999px;
+    background: #fff;
+    color: var(--rx-ink-2);
+    font-size: .7rem;
+    font-weight: 600;
+    line-height: 1.5;
+}
+.cx-page .cx-prio-dot { width: .45rem; height: .45rem; border-radius: 50%; background: var(--cx-prio, #adb5bd); }
+.cx-page .cx-prio-chip[data-prio="Brak"],
+.cx-page .cx-prio-chip[data-prio="Standardowy"],
+.cx-page .cx-prio-chip[data-prio=""] { display: none; }
+.cx-page .cx-prio-chip[data-prio="Pilny"] .cx-prio-dot { background: #f0ad00; }
+.cx-page .cx-prio-chip[data-prio="Krytyczny"] .cx-prio-dot { background: #dc3545; }
+
+/* Treść */
+.cx-page .cx-body { flex: 1 1 auto; padding: .7rem .85rem .8rem; }
+.cx-page .cx-badge-row { margin-bottom: .45rem; }
+.cx-page .cx-badge-row[hidden] { display: none; }
+
+.cx-page .cx-label {
+    font-size: .7rem;
+    font-weight: 600;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+    color: var(--rx-muted);
+    line-height: 1.3;
+}
+.cx-page .cx-hero-num {
+    font-size: 1.6rem;
+    font-weight: 700;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Tor zawsze tej samej wysokości i wyraźnie widoczny (jasnoszary z
+   cienką ramką) — pusty tor przy 0% ma wyglądać na "jeszcze nie zaczęte". */
+.cx-page .cx-progress {
+    flex: 0 0 auto;
+    height: .4rem;
+    margin: .5rem 0 .75rem;
+    border-radius: 999px;
+    background: #dde3ea;
+    box-shadow: inset 0 0 0 1px #cfd6df;
+    overflow: hidden;
+}
+.cx-page .cx-progress-fill { height: 100%; min-width: 0; border-radius: 999px; background: var(--cx-t-dot); }
+
+/* "Do wykonania" i pasek tylko dla aktywnych zleceń. Ukończone, zwrócone
+   i anulowane mają 0 do wykonania — stan niesie plakietka, zostaje rząd
+   trzech liczb. */
+.cx-page .cx-commission:not(.cx-tone--active) .cx-hero,
+.cx-page .cx-commission:not(.cx-tone--active) .cx-progress { display: none; }
+
+.cx-page .cx-figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+.cx-page .cx-fig-num {
+    font-size: 1.05rem;
+    font-weight: 600;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+}
+.cx-page .cx-fig .cx-label { font-size: .7rem; letter-spacing: 0; overflow-wrap: anywhere; }
+
+/* Stopka */
+.cx-page .cx-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+    padding: .35rem .5rem .35rem .85rem;
+    border-top: 1px solid var(--rx-line);
+    font-size: .75rem;
+    color: var(--rx-muted);
+}
+.cx-page .cx-date { white-space: nowrap; }
+.cx-page .cx-foot-actions { display: flex; align-items: center; gap: .1rem; }
+.cx-page .cx-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    border: 0;
+    border-radius: .35rem;
+    background: none;
+    color: var(--rx-muted);
+    font-size: 1.05rem;
+    cursor: pointer;
+}
+.cx-page .cx-icon-btn:hover { background: #eef1f4; color: var(--rx-ink); }
+.cx-page .cx-icon-btn:focus-visible { outline: 2px solid var(--rx-accent); outline-offset: 1px; }

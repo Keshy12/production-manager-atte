@@ -1,143 +1,134 @@
 <script type="text/template" data-template="commissionCard">
-    <div class="card text-center m-2 ${class} ${cancelledClass}"
-         style="--cx-prio: ${color}; min-width: 360px; max-width: 400px; box-shadow: -5px 0px 0px 0px ${color}; ${cancelledStyle}"
-         ${showGroupBadge}data-grouped-ids="${groupedIds}">
-        <div class="card-header py-2">
-            <button type="button"
-                    style="float: left;"
-                    class="btn btn-sm btn-link p-0 commission-info-btn"
-                    tabindex="0"
-                    role="button"
-                    data-toggle="popover"
-                    data-trigger="click"
-                    data-placement="bottom"
-                    title="Informacje o zleceniu"
-                    data-html="true"
-                    data-content="<strong>Z magazynu:</strong> ${warehouseFrom}<br><strong>Do magazynu:</strong> ${warehouseTo}">
-                <i class="bi bi-info-circle" style="font-size: 1.2rem;"></i>
-            </button>
+    <div class="card cx-commission cx-tone--${stateTone} ${cancelledClass}"
+         style="--cx-prio: ${color}; min-width: 360px; max-width: 400px; box-shadow: -5px 0px 0px 0px ${color};"
+         data-grouped-ids="${groupedIds}">
 
-            <span ${isHidden}>
-            <div class="dropdown" style="float: right;">
-                <button type="button"
-                        class="btn btn-sm btn-link p-0"
-                        data-toggle="dropdown"
-                        aria-expanded="false">
-                    <i class="bi bi-three-dots-vertical" style="font-size: 1.2rem;"></i>
+        <div class="cx-head">
+            <div class="cx-head-top">
+                <h3 class="cx-title">${deviceName}</h3>
+                <span class="cx-state" title="Status zlecenia"><span class="cx-state-dot"></span>${stateLabel}</span>
+            </div>
+
+            <div class="cx-meta">
+                <span class="cx-ver">${deviceLaminateAndVersion}</span>
+                <span class="cx-recv"><i class="bi bi-person"></i> ${receiversName}</span>
+            </div>
+
+            <div class="cx-head-sub">
+                <button class="cx-desc-toggle collapsed"
+                        type="button"
+                        data-toggle="collapse"
+                        data-target="#deviceDesc-${id}"
+                        aria-expanded="false"
+                        aria-controls="deviceDesc-${id}">
+                    Opis <i class="bi bi-chevron-down"></i>
                 </button>
-                <div class="dropdown-menu dropdown-menu-right">
-                    <a class="dropdown-item editCommission ${showCancelAction}"
-                       data-id="${id}"
-                       data-submag-id="${warehouseToId}"
-                       data-receivers="${receivers}"
-                       data-priority="${priority}"
-                       data-quantity="${quantity}"
-                       data-qty-produced="${quantityProduced}"
-                       data-potential-count="${potentialGroupCount}">
-                        <i class="bi bi-pencil"></i> Edytuj zlecenie
-                    </a>
-                    <div class="dropdown-divider ${showCancelAction}"></div>
-                    <a class="dropdown-item text-danger cancelCommission ${showCancelAction}"
-                       data-id="${id}"
-                       data-state="${state}"
-                       data-potential-count="${potentialGroupCount}">
-                        <i class="bi bi-x-circle"></i> Anuluj zlecenie
-                    </a>
-                    <a class="dropdown-item viewDetails ${showDetailsAction}"
-                       data-id="${id}">
-                        <i class="bi bi-search"></i> Zobacz szczegóły
-                    </a>
-                </div>
-            </div>
-        </span>
-
-            <div class="mt-2">
-                <div style="font-size: 1.1rem; font-weight: 600;">
-                    ${deviceName}
-                    <button class="btn btn-sm btn-link p-0 ml-1"
-                            type="button"
-                            data-toggle="collapse"
-                            data-target="#deviceDesc-${id}"
-                            aria-expanded="false"
-                            aria-controls="deviceDesc-${id}">
-                        <i class="bi bi-chevron-down" style="font-size: 0.9rem;"></i>
-                    </button>
-                </div>
-                <div class="collapse mt-2" id="deviceDesc-${id}">
-                    <small class="text-muted">
-                        ${deviceDescription}
-                    </small>
-                </div>
-                <small class="text-muted">${deviceLaminateAndVersion}</small>
+                <span class="cx-prio-chip" data-prio="${priorityLabel}"><span class="cx-prio-dot"></span>${priorityLabel}</span>
             </div>
 
-            <div class="mt-1 ${class2}">
-                <small>
-                    <i class="bi bi-person"></i>
-                    <strong>${receiversName}</strong>
-                </small>
+            <div class="collapse" id="deviceDesc-${id}">
+                <div class="cx-desc">${deviceDescription}</div>
             </div>
         </div>
 
-        <div class="card-body p-3">
-            <div ${showGroupBadge} class="mb-2">
+        <div class="cx-body">
+            <div ${showGroupBadge} class="cx-badge-row">
                 <span class="badge badge-warning">
                     <i class="bi bi-layers"></i> Zgrupowane: ${groupedCount} zleceń
                 </span>
             </div>
 
-            <div ${showPartialCancellationBadge} class="mb-2">
+            <div ${showPartialCancellationBadge} class="cx-badge-row">
                 <span class="badge badge-danger">
                     <i class="bi bi-exclamation-circle"></i> ${cancelledInGroup}/${totalInGroup} anulowane
                 </span>
             </div>
 
-            <div ${showPotentialGroupBadge} class="mb-2">
+            <div ${showPotentialGroupBadge} class="cx-badge-row">
                 <span class="badge badge-secondary">
                     <i class="bi bi-stack"></i> Możliwe do zgrupowania: ${potentialGroupCount} zleceń
                 </span>
             </div>
 
-            <table class="table table-bordered table-sm mb-2">
-                <thead class="thead-light">
-                <tr class="${class3}">
-                    <th>Zlecono</th>
-                    <th>Wyprodukowano</th>
-                </tr>
-                </thead>
-                <tbody>
-                <tr class="${class3}">
-                    <td class="quantity">
-                        <strong>${quantity}</strong>
-                    </td>
-                    <td class="quantityProduced">
-                        <strong>${quantityProduced}</strong>
-                    </td>
-                </tr>
-                </tbody>
-            </table>
+            <div class="cx-hero">
+                <div class="cx-hero-num">${qtyOutstanding}</div>
+                <div class="cx-label">do wykonania</div>
+            </div>
 
-            <table class="table table-bordered table-sm mb-0">
-                <thead class="thead-light">
-                <tr class="${class3}">
-                    <th>Dostarczono</th>
-                </tr>
-                </thead>
-                <tbody>
-                <tr class="${class3}">
-                    <td class="quantityReturned">
-                        <strong>${quantityReturned}</strong>
-                    </td>
-                </tr>
-                </tbody>
-            </table>
+            <div class="cx-progress" role="progressbar" aria-label="Postęp produkcji"
+                 aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progressPct}">
+                <div class="cx-progress-fill" style="width: ${progressPct}%;"></div>
+            </div>
+
+            <div class="cx-figures">
+                <div class="cx-fig quantity">
+                    <div class="cx-fig-num">${quantity}</div>
+                    <div class="cx-label">Zlecono</div>
+                </div>
+                <div class="cx-fig quantityProduced">
+                    <div class="cx-fig-num">${quantityProduced}</div>
+                    <div class="cx-label">Wyprodukowano</div>
+                </div>
+                <div class="cx-fig quantityReturned">
+                    <div class="cx-fig-num">${quantityReturned}</div>
+                    <div class="cx-label">Dostarczono</div>
+                </div>
+            </div>
         </div>
 
-        <div class="card-footer ${class2} py-2">
-            <small>
-                <i class="bi bi-calendar"></i>
-                ${timestampCreated}
-            </small>
+        <div class="cx-foot">
+            <time class="cx-date" datetime="${createdAtIso}" title="${createdAtFull}">
+                <i class="bi bi-calendar"></i> ${createdAtLabel}
+            </time>
+
+            <div class="cx-foot-actions">
+                <button type="button"
+                        class="cx-icon-btn commission-info-btn"
+                        tabindex="0"
+                        role="button"
+                        data-toggle="popover"
+                        data-trigger="click"
+                        data-placement="bottom"
+                        title="Informacje o zleceniu"
+                        data-html="true"
+                        data-content="<strong>Z magazynu:</strong> ${warehouseFrom}<br><strong>Do magazynu:</strong> ${warehouseTo}">
+                    <i class="bi bi-info-circle"></i>
+                </button>
+
+                <div class="dropdown">
+                    <button type="button"
+                            class="cx-icon-btn"
+                            data-toggle="dropdown"
+                            aria-haspopup="true"
+                            aria-expanded="false"
+                            aria-label="Akcje zlecenia">
+                        <i class="bi bi-three-dots-vertical"></i>
+                    </button>
+                    <div class="dropdown-menu dropdown-menu-right">
+                        <a class="dropdown-item editCommission ${showCancelAction}"
+                           data-id="${id}"
+                           data-submag-id="${warehouseToId}"
+                           data-receivers="${receivers}"
+                           data-priority="${priority}"
+                           data-quantity="${quantity}"
+                           data-qty-produced="${quantityProduced}"
+                           data-potential-count="${potentialGroupCount}">
+                            <i class="bi bi-pencil"></i> Edytuj zlecenie
+                        </a>
+                        <div class="dropdown-divider ${showCancelAction}"></div>
+                        <a class="dropdown-item text-danger cancelCommission ${showCancelAction}"
+                           data-id="${id}"
+                           data-state="${state}"
+                           data-potential-count="${potentialGroupCount}">
+                            <i class="bi bi-x-circle"></i> Anuluj zlecenie
+                        </a>
+                        <a class="dropdown-item viewDetails ${showDetailsAction}"
+                           data-id="${id}">
+                            <i class="bi bi-search"></i> Zobacz szczegóły
+                        </a>
+                    </div>
+                </div>
+            </div>
         </div>
     </div>
 </script>

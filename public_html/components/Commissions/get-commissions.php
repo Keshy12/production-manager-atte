@@ -346,11 +346,31 @@ try {
         'urgent'   => 2,
         'critical' => 3
     ];
+    // Etykiety priorytetu (PL) — token `none` w mapie priorytetów to "Brak".
+    $priorityLabels = [
+        'none'     => 'Brak',
+        'standard' => 'Standardowy',
+        'urgent'   => 'Pilny',
+        'critical' => 'Krytyczny'
+    ];
     $stateMap = [
         'active'    => 1,
         'completed' => 2,
         'returned'  => 3,
         'cancelled' => 4
+    ];
+    // Etykieta + token CSS dla stanu (PL).
+    $stateLabels = [
+        'active'    => 'Aktywne',
+        'completed' => 'Ukończone',
+        'returned'  => 'Zwrócone',
+        'cancelled' => 'Anulowane'
+    ];
+    $stateTones = [
+        'active'    => 'active',
+        'completed' => 'completed',
+        'returned'  => 'returned',
+        'cancelled' => 'cancelled'
     ];
 
     // Odbiornicy w kolejności rosnącej (jak dotychczas) + klucz grupy.
@@ -470,7 +490,9 @@ try {
             $priorityNumeric = 0;
         }
 
-        $colors = ["transparent", "green", "yellow", "red"];
+        // Prawdziwe kolory CSS — nie kolidują z kolorami pilla statusu
+        // (0 = brak, 1 = standardowy, 2 = pilny, 3 = krytyczny).
+        $colors = ["transparent", "#adb5bd", "#f0ad00", "#dc3545"];
 
         // --- urządzenie (BOM) -------------------------------------------------
         $bomId = $row['bom_id'];
@@ -531,6 +553,60 @@ try {
 
         $createdBy = (int)($row['created_by'] ?? 0);
 
+        // --- pola pochodne karty (kontrakt frontu) --------------------------
+        // totalQuantity/totalProduced są już policzone dla grupy i dla
+        // pojedynczego zlecenia (ten sam kod ścieżki).
+        $cardQuantity = (int)$commissionData['totalQuantity'];
+        $cardProduced = (int)$commissionData['totalProduced'];
+
+        // ile zostało do wyprodukowania
+        $qtyOutstanding = $cardQuantity - $cardProduced;
+        if ($qtyOutstanding < 0) {
+            $qtyOutstanding = 0;
+        }
+
+        // procent realizacji
+        $progressPct = 0;
+        if ($cardQuantity > 0) {
+            $progressPct = (int)round(($cardProduced / $cardQuantity) * 100);
+            if ($progressPct < 0) {
+                $progressPct = 0;
+            } elseif ($progressPct > 100) {
+                $progressPct = 100;
+            }
+        }
+
+        // stan efektywny karty (dla grupy już min-state) -> etykieta + ton CSS
+        $effectiveState = is_string($state) && isset($stateMap[$state]) ? $state : 'active';
+        $stateLabel = $stateLabels[$effectiveState];
+        $stateTone  = $stateTones[$effectiveState];
+
+        // etykieta priorytetu (dla grupy = maxPriority)
+        $priorityLabel = $priorityLabels[$priority] ?? 'Brak';
+
+        // czas utworzenia jako ISO-8601 czasu lokalnego (bez strefy).
+        // Wartość z bazy to już lokalny czas serwera — nie konwertujemy stref.
+        $createdAtIso = '';
+        $createdAtLabel = '';
+        $createdAtFull  = '';
+        $timestampCreated = (string)($row['created_at'] ?? '');
+        if ($timestampCreated !== '') {
+            $createdAt = \DateTime::createFromFormat('Y-m-d H:i:s', $timestampCreated);
+            if ($createdAt === false) {
+                $createdTs = strtotime($timestampCreated);
+                if ($createdTs !== false) {
+                    $createdAt = (new \DateTime())->setTimestamp($createdTs);
+                }
+            }
+            if ($createdAt instanceof \DateTime) {
+                $createdAtIso = $createdAt->format('Y-m-d\TH:i:s');
+                // Etykiety daty dla frontu (PL) — ten sam obiekt DateTime,
+                // bez konwersji strefy czasowej (baza trzyma czas serwera).
+                $createdAtLabel = $createdAt->format('d.m.Y');
+                $createdAtFull  = $createdAt->format('d.m.Y, H:i');
+            }
+        }
+
         $result[] = [
             "class" => $class,
             "class2" => ($stateNumeric != 3) ? 'text-muted' : '',
@@ -562,7 +638,15 @@ try {
             "quantity" => $commissionData['totalQuantity'],
             "quantityProduced" => $commissionData['totalProduced'],
             "quantityReturned" => $commissionData['totalReturned'],
+            "qtyOutstanding" => $qtyOutstanding,
+            "progressPct" => $progressPct,
+            "stateLabel" => $stateLabel,
+            "stateTone" => $stateTone,
+            "priorityLabel" => $priorityLabel,
             "timestampCreated" => $row["created_at"],
+            "createdAtIso" => $createdAtIso,
+            "createdAtLabel" => $createdAtLabel,
+            "createdAtFull" => $createdAtFull,
             "groupedCount" => count($commissionData['ids']),
             "groupedIds" => implode(',', $commissionData['ids']),
             "cancelledClass" => $isCancelled == 1 ? "commission-cancelled" : "",
