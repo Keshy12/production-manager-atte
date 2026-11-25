@@ -7,9 +7,8 @@
 
 /* ---- Strona -------------------------------------------------------- */
 
-/* Karty zleceń mają inline min-width 360px / max-width 400px — nadpisujemy je
-   w regule .cx-page #container > .card, więc szerokość wyznacza kolumna
-   siatki (min. 250px). */
+/* Pełne karty mają inline min-width 360px / max-width 400px — nadpisujemy je
+   w regułach #openList > .card i .cx-hrow-detail > .card (niżej). */
 .rx-page.cx-page { max-width: 1600px; }
 
 @media (max-width: 991.98px) {
@@ -163,59 +162,75 @@
 .cx-page .cx-summary .rx-link-btn { font-size: .8rem; }
 
 
-/* ---- Panel i siatka kart ------------------------------------------- */
+/* ---- Panel, siatka kart (Do wykonania) i wiersze (Historia) -------- */
 
 .cx-page .cx-panel { position: relative; }
 
-/* Panel w trakcie wczytywania — przygaszona lista, jak w /purchase/documents
-   (.dx-panel.is-loading .dx-list). */
-.cx-page .cx-panel.is-loading #container { opacity: .45; pointer-events: none; }
+/* Komórki paska filtrów: każda kontrolka we własnym kontenerze, żeby JS
+   mógł ją schować atrybutem hidden / klasą d-none. */
+.cx-page .cx-toolbar .cx-cell { display: flex; align-items: center; min-width: 0; }
+.cx-page .cx-toolbar .cx-cell--search { flex: 1 1 14rem; }
+.cx-page .cx-toolbar .cx-cell[hidden],
+.cx-page .cx-toolbar .rx-tool[hidden] { display: none !important; }
 
-/* Siatka: tyle kart w rzędzie, ile się zmieści (min. 250px na kartę).
-   Kontener NIE MA w markupu klas d-flex — Bootstrap 4 daje im
-   display:flex !important, więc display:grid z tego selektora by go nie
-   przesłonił. Układ kontenera należy w całości do tej warstwy CSS. */
-.cx-page #container {
+/* Wiersz „Wyczyść filtry": pusty nie zajmuje miejsca. */
+.cx-page .cx-clear-row { margin: 0 0 .5rem; }
+.cx-page .cx-clear-row:not(:has(.rx-link-btn:not(.d-none))) { display: none; }
+.cx-page .cx-clear-row .rx-link-btn { font-size: .8rem; }
+
+/* Kafelki w zakładce: odstęp od paska zakładek / do podsumowania. */
+.cx-page .tab-content > .tab-pane > .cx-stats { margin-bottom: .75rem; }
+
+/* Panel w trakcie wczytywania — przygaszona lista. */
+.cx-page .cx-panel.is-loading .cx-list { opacity: .45; pointer-events: none; }
+
+/* Układ kontenerów należy do tej warstwy CSS (bez d-flex w markupie —
+   Bootstrap 4 daje mu display:flex !important). */
+.cx-page #openList {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
     gap: .75rem;
     padding: .75rem;
     align-items: stretch;
 }
-.cx-page #container:empty { padding: 0; }
+.cx-page #histList {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    padding: 0;
+}
+.cx-page #openList:empty,
+.cx-page #histList:empty { padding: 0; }
 
-/* Karta ma inline min-width 360px / max-width 400px — nadpisujemy je,
-   szerokość wyznacza kolumna siatki. margin:0 !important bije .m-2
-   (Bootstrap daje tam margin: .5rem !important). */
-.cx-page #container > .card {
+/* Karty mają inline min-width 360px / max-width 400px — szerokość wyznacza
+   kolumna siatki. margin:0 !important bije .m-2. */
+.cx-page #openList > .card,
+.cx-page .cx-hrow-detail > .card {
     min-width: 0 !important;
     max-width: none !important;
     width: 100%;
     margin: 0 !important;
-    transition: transform .15s ease, box-shadow .15s ease;
 }
+.cx-page #openList > .card { transition: transform .15s ease, box-shadow .15s ease; }
 
-/* Hover: lekkie uniesienie. Lewy pasek priorytetu (inline box-shadow)
-   odtwarzamy ze zmiennej --cx-prio, żeby nie zniknął. !important bije
-   inline style. Anulowane karty zachowują inline opacity/grayscale. */
-.cx-page #container > .card:hover,
-.cx-page #container > .card:focus-within {
-    position: relative;
-    z-index: 2;
-}
-.cx-page #container > .card:hover {
+/* Hover: lekkie uniesienie, lewy pasek odtwarzany ze zmiennej --cx-prio
+   (!important bije inline box-shadow pełnej karty). */
+.cx-page #openList > .card:hover,
+.cx-page #openList > .card:focus-within { position: relative; z-index: 2; }
+.cx-page #openList > .card:hover {
     transform: translateY(-3px);
     box-shadow: -5px 0 0 0 var(--cx-prio, transparent), 0 .4rem 1rem rgba(16, 24, 40, .16) !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .cx-page #container > .card { transition: none; }
-    .cx-page #container > .card:hover { transform: none; }
+    .cx-page #openList > .card { transition: none; }
+    .cx-page #openList > .card:hover { transform: none; }
+    .cx-page .cx-hrow-toggle .bi { transition: none; }
 }
 
 /* Telefon: jedna kolumna. */
 @media (max-width: 575.98px) {
-    .cx-page #container { grid-template-columns: 1fr; padding: .5rem; }
+    .cx-page #openList { grid-template-columns: 1fr; padding: .5rem; }
 }
 
 
@@ -389,3 +404,116 @@
 }
 .cx-page .cx-icon-btn:hover { background: #eef1f4; color: var(--rx-ink); }
 .cx-page .cx-icon-btn:focus-visible { outline: 2px solid var(--rx-accent); outline-offset: 1px; }
+
+
+/* ---- Karta kompaktowa (Do wykonania) -------------------------------- */
+
+/* Te same tokeny co pełna karta (--cx-t-*, --cx-prio); lewy pasek
+   priorytetu to border-left, bo kompakt nie ma inline box-shadow. */
+.cx-page .cx-compact {
+    padding: .65rem .75rem .7rem;
+    border-left: 5px solid var(--cx-prio, transparent);
+    gap: .1rem;
+}
+.cx-page .cx-compact .cx-cmp-top { display: flex; align-items: flex-start; gap: .4rem; }
+.cx-page .cx-compact .cx-title { font-size: .95rem; }
+.cx-page .cx-compact .cx-icon-btn { width: 1.7rem; height: 1.7rem; margin: -.15rem -.3rem 0 0; font-size: 1rem; }
+
+.cx-page .cx-cmp-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .05rem .7rem;
+    margin-top: .1rem;
+    font-size: .78rem;
+    color: var(--rx-muted);
+    overflow-wrap: anywhere;
+}
+
+/* Hero i pasek w kompakcie są zawsze widoczne (w „Do wykonania" są też
+   zlecenia ukończone) — nadpisuje regułę ukrywającą je dla nie-aktywnych. */
+.cx-page .cx-compact.cx-commission .cx-hero { display: flex; align-items: baseline; gap: .4rem; margin-top: .45rem; }
+.cx-page .cx-compact.cx-commission .cx-progress { display: block; height: .3rem; margin: .35rem 0 .5rem; }
+.cx-page .cx-compact .cx-hero-num { font-size: 1.35rem; }
+
+.cx-page .cx-cmp-qty {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: .1rem .75rem;
+    font-size: .75rem;
+    color: var(--rx-muted);
+}
+.cx-page .cx-cmp-qty b { color: var(--rx-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+
+/* ---- Wiersz historii ------------------------------------------------ */
+
+.cx-page .cx-hrow-wrap { border-bottom: 1px solid var(--rx-line); }
+.cx-page .cx-hrow-wrap:last-child { border-bottom: 0; }
+
+.cx-page .cx-hrow {
+    display: grid;
+    grid-template-columns: 2rem minmax(0, 2.2fr) minmax(0, 1.2fr) minmax(0, 1.8fr) auto 6.5rem 2rem;
+    align-items: center;
+    gap: .25rem .75rem;
+    padding: .5rem .5rem .5rem .6rem;
+    background: #fff;
+    box-shadow: -5px 0 0 0 var(--cx-prio, transparent);
+    font-size: .85rem;
+    transition: background-color .12s ease;
+}
+.cx-page .cx-hrow:hover { background: #f7f9fb; }
+.cx-page .cx-hrow.is-open { background: #f1f5f9; }
+
+.cx-page .cx-hrow-cell { min-width: 0; overflow-wrap: anywhere; }
+.cx-page .cx-hrow-name { font-weight: 600; line-height: 1.25; }
+.cx-page .cx-hrow-sub { font-size: .75rem; color: var(--rx-muted); }
+.cx-page .cx-hrow-sub:empty { display: none; }
+.cx-page .cx-hrow-sub b { font-weight: inherit; color: var(--rx-ink); }
+.cx-page .cx-hrow-group { margin-top: .2rem; font-size: .75rem; }
+.cx-page .cx-hrow-group[hidden] { display: none; }
+.cx-page .cx-hrow-recv { color: var(--rx-ink-2); }
+.cx-page .cx-hrow-recv .bi,
+.cx-page .cx-hrow-date .bi { color: var(--rx-muted); }
+
+.cx-page .cx-hrow-qty { display: flex; flex-wrap: wrap; gap: 0 .9rem; color: var(--rx-muted); font-size: .78rem; }
+.cx-page .cx-hrow-qty b { color: var(--rx-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.cx-page .cx-hrow-date { font-size: .78rem; color: var(--rx-muted); white-space: nowrap; }
+.cx-page .cx-hrow-actions { justify-self: end; }
+
+/* Anulowane: wiersz wyciszony, ale czytelny. */
+.cx-page .cx-hrow.cx-tone--cancelled .cx-hrow-name { color: var(--rx-muted); text-decoration: line-through; text-decoration-color: rgba(220, 53, 69, .45); }
+
+.cx-page .cx-hrow-toggle { width: 1.8rem; height: 1.8rem; }
+.cx-page .cx-hrow-toggle .bi { display: inline-block; font-size: .85rem; transition: transform .15s ease; }
+.cx-page .cx-hrow.is-open .cx-hrow-toggle .bi,
+.cx-page .cx-hrow-toggle:not(.collapsed) .bi { transform: rotate(180deg); }
+
+/* Rozwinięta pełna karta. */
+.cx-page .cx-hrow-detail {
+    padding: .75rem .75rem .9rem 3.2rem;
+    background: #f7f9fb;
+    border-top: 1px dashed var(--rx-line);
+}
+.cx-page .cx-hrow-detail > .card { max-width: 26rem !important; }
+
+/* Wąskie ekrany: wiersz układa się w dwie linie. */
+@media (max-width: 991.98px) {
+    .cx-page .cx-hrow {
+        grid-template-columns: 2rem minmax(0, 1fr) auto 2rem;
+        grid-template-areas:
+            "tg dev  st act"
+            "tg recv recv recv"
+            "tg qty  qty  date";
+    }
+    .cx-page .cx-hrow-toggle  { grid-area: tg; align-self: start; }
+    .cx-page .cx-hrow-device  { grid-area: dev; }
+    .cx-page .cx-hrow-state   { grid-area: st; }
+    .cx-page .cx-hrow-actions { grid-area: act; }
+    .cx-page .cx-hrow-recv    { grid-area: recv; }
+    .cx-page .cx-hrow-qty     { grid-area: qty; }
+    .cx-page .cx-hrow-date    { grid-area: date; justify-self: end; }
+    .cx-page .cx-hrow-detail  { padding-left: .75rem; }
+    .cx-page .cx-hrow-detail > .card { max-width: none !important; }
+}

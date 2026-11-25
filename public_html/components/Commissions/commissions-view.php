@@ -34,6 +34,8 @@ $list__priority = [
 
 include('modals.php');
 include('commissions-card-template.php');
+include('commissions-card-compact.php');
+include('commissions-row-template.php');
 
 $MsaDB = MsaDB::getInstance();
 
@@ -115,52 +117,42 @@ $paginationRenderer = new PaginationRenderer($currentPage, $totalItems, $itemsPe
     <div id="ajaxResult" class="cx-ajax-result" aria-live="polite"></div>
     <div id="alertContainer" class="rx-alerts"></div>
 
-    <!-- ===== Liczniki = skróty do filtra statusu =====
-         Wartości wypełnia JS. Każdy kafelek to niezależny przełącznik. -->
-    <div class="cx-stat-group">
-        <div class="cx-stat-group-head">
-            <span class="cx-stat-group-label">Status</span>
-            <span class="cx-stat-group-hint">włącz, aby filtrować</span>
-        </div>
+    <!-- ===== Zakładki ===== -->
+    <ul class="nav rx-tabs" id="commissionsTabs" role="tablist">
+        <li class="nav-item">
+            <a class="nav-link active" id="openTabLink" data-toggle="tab" href="#openPane"
+               role="tab" aria-controls="openPane" aria-selected="true">
+                <i class="bi bi-inbox"></i> Do wykonania
+                <span class="rx-count" id="openCountBadge">…</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link" id="historyTabLink" data-toggle="tab" href="#historyPane"
+               role="tab" aria-controls="historyPane" aria-selected="false">
+                <i class="bi bi-clock-history"></i> Historia
+                <span class="rx-count" id="historyCountBadge">…</span>
+            </a>
+        </li>
+    </ul>
 
-        <div class="rx-stats cx-stats" role="group" aria-label="Zlecenia według statusu">
-            <button type="button" class="rx-stat cx-stat--active" data-stat="active" aria-pressed="false"
-                    title="Aktywne — zlecenia w trakcie realizacji">
-                <span class="rx-stat-value" data-stat-value>–</span>
-                <span class="cx-stat-foot"><span class="rx-stat-label">Aktywne</span></span>
-            </button>
-            <button type="button" class="rx-stat cx-stat--completed" data-stat="completed" aria-pressed="false"
-                    title="Ukończone — zlecenia zrealizowane w całości">
-                <span class="rx-stat-value" data-stat-value>–</span>
-                <span class="cx-stat-foot"><span class="rx-stat-label">Ukończone</span></span>
-            </button>
-            <button type="button" class="rx-stat cx-stat--returned" data-stat="returned" aria-pressed="false"
-                    title="Zwrócone — zlecenia zwrócone zleceniodawcy">
-                <span class="rx-stat-value" data-stat-value>–</span>
-                <span class="cx-stat-foot"><span class="rx-stat-label">Zwrócone</span></span>
-            </button>
-            <button type="button" class="rx-stat cx-stat--cancelled" data-stat="cancelled" aria-pressed="false"
-                    title="Anulowane — zlecenia anulowane">
-                <span class="rx-stat-value" data-stat-value>–</span>
-                <span class="cx-stat-foot"><span class="rx-stat-label">Anulowane</span></span>
-            </button>
-        </div>
-    </div>
-
-    <!-- ===== Pasek filtrów ===== -->
+    <!-- ===== Pasek filtrów (wspólny dla obu zakładek; JS pokazuje/ukrywa komórki) ===== -->
     <div class="rx-toolbar cx-toolbar" role="search">
-        <div class="rx-seg" role="group" aria-label="Typ zlecenia" id="typeSeg">
-            <button type="button" data-type="all" class="is-active" aria-pressed="true">Wszystkie</button>
-            <button type="button" data-type="sku" aria-pressed="false">SKU</button>
-            <button type="button" data-type="tht" aria-pressed="false">THT</button>
-            <button type="button" data-type="smd" aria-pressed="false">SMD</button>
+        <div class="cx-cell" id="typeSegCell">
+            <div class="rx-seg" role="group" aria-label="Typ zlecenia" id="typeSeg">
+                <button type="button" data-type="all" class="is-active" aria-pressed="true">Wszystkie</button>
+                <button type="button" data-type="sku" aria-pressed="false">SKU</button>
+                <button type="button" data-type="tht" aria-pressed="false">THT</button>
+                <button type="button" data-type="smd" aria-pressed="false">SMD</button>
+            </div>
         </div>
 
-        <div class="rx-search">
-            <i class="bi bi-search" aria-hidden="true"></i>
-            <input type="search" id="search" class="form-control form-control-sm"
-                   placeholder="Urządzenie lub nr zlecenia"
-                   aria-label="Urządzenie lub numer zlecenia" autocomplete="off">
+        <div class="cx-cell cx-cell--search" id="searchCell">
+            <div class="rx-search">
+                <i class="bi bi-search" aria-hidden="true"></i>
+                <input type="search" id="search" class="form-control form-control-sm"
+                       placeholder="Urządzenie lub nr zlecenia"
+                       aria-label="Urządzenie lub numer zlecenia" autocomplete="off">
+            </div>
         </div>
 
         <!-- AGENTS.md: data-width="100%" + data-container na komórce + min-width: 0 -->
@@ -218,25 +210,31 @@ $paginationRenderer = new PaginationRenderer($currentPage, $totalItems, $itemsPe
             </select>
         </div>
 
-        <div class="rx-daterange" id="dateRange" title="Data utworzenia zlecenia">
-            <i class="bi bi-calendar3" aria-hidden="true"></i>
-            <input type="date" id="dateFrom" aria-label="Utworzone od">
-            <span class="rx-daterange-sep">–</span>
-            <input type="date" id="dateTo" aria-label="Utworzone do">
+        <div class="cx-cell" id="dateRangeCell">
+            <div class="rx-daterange" id="dateRange" title="Data utworzenia zlecenia">
+                <i class="bi bi-calendar3" aria-hidden="true"></i>
+                <input type="date" id="dateFrom" aria-label="Utworzone od">
+                <span class="rx-daterange-sep">–</span>
+                <input type="date" id="dateTo" aria-label="Utworzone do">
+            </div>
         </div>
 
-        <div class="rx-seg" role="group" aria-label="Szybki zakres dat" id="rangeSeg">
-            <button type="button" data-range="30" aria-pressed="false">30 dni</button>
-            <button type="button" data-range="90" aria-pressed="false">90 dni</button>
-            <button type="button" data-range="365" aria-pressed="false">Rok</button>
-            <button type="button" data-range="all" class="is-active" aria-pressed="true">Wszystkie daty</button>
+        <div class="cx-cell" id="rangeSegCell">
+            <div class="rx-seg" role="group" aria-label="Szybki zakres dat" id="rangeSeg">
+                <button type="button" data-range="30" aria-pressed="false">30 dni</button>
+                <button type="button" data-range="90" aria-pressed="false">90 dni</button>
+                <button type="button" data-range="365" aria-pressed="false">Rok</button>
+                <button type="button" data-range="all" class="is-active" aria-pressed="true">Wszystkie daty</button>
+            </div>
         </div>
 
         <div class="rx-toolbar-end">
-            <div class="custom-control custom-switch cx-group-toggle"
-                 title="Łączy identyczne zlecenia w jedną kartę">
-                <input type="checkbox" class="custom-control-input" id="groupTogether">
-                <label class="custom-control-label" for="groupTogether">Grupuj identyczne</label>
+            <div class="cx-cell" id="groupToggleCell">
+                <div class="custom-control custom-switch cx-group-toggle"
+                     title="Łączy identyczne zlecenia w jedną kartę">
+                    <input type="checkbox" class="custom-control-input" id="groupTogether">
+                    <label class="custom-control-label" for="groupTogether">Grupuj identyczne</label>
+                </div>
             </div>
             <button type="button" id="refreshCommissions" class="btn btn-sm rx-btn-quiet" title="Wczytaj listę ponownie">
                 <i class="bi bi-arrow-clockwise rx-spin-icon"></i>
@@ -261,22 +259,71 @@ $paginationRenderer = new PaginationRenderer($currentPage, $totalItems, $itemsPe
     </div>
 
     <!-- Linijka wyników + paginacja górna -->
-    <div class="rx-filterbar cx-filterbar">
-        <div class="cx-summary">
-            <span id="commissionsSummary">Wczytywanie zleceń…</span>
-            <button type="button" class="rx-link-btn d-none" id="clearFilters">
-                <i class="bi bi-x-circle"></i> Wyczyść filtry
-            </button>
+    <!-- Wspólny wiersz „Wyczyść filtry" -->
+    <div class="cx-clear-row">
+        <button type="button" class="rx-link-btn d-none" id="clearFilters">
+            <i class="bi bi-x-circle"></i> Wyczyść filtry
+        </button>
+    </div>
+
+    <div class="tab-content">
+
+        <!-- ===== Zakładka: Do wykonania ===== -->
+        <div class="tab-pane fade show active" id="openPane" role="tabpanel" aria-labelledby="openTabLink">
+            <div class="rx-stats cx-stats" id="openStats" role="group" aria-label="Zlecenia otwarte według statusu">
+                <button type="button" class="rx-stat cx-stat--active" data-stat="active" aria-pressed="false"
+                        title="Aktywne — zlecenia w trakcie realizacji">
+                    <span class="rx-stat-value" data-stat-value>–</span>
+                    <span class="cx-stat-foot"><span class="rx-stat-label">Aktywne</span></span>
+                </button>
+                <button type="button" class="rx-stat cx-stat--completed" data-stat="completed" aria-pressed="false"
+                        title="Ukończone — zlecenia zrealizowane w całości">
+                    <span class="rx-stat-value" data-stat-value>–</span>
+                    <span class="cx-stat-foot"><span class="rx-stat-label">Ukończone</span></span>
+                </button>
+            </div>
+
+            <div class="rx-filterbar cx-filterbar">
+                <div class="cx-summary"><span id="openSummary">Wczytywanie zleceń…</span></div>
+                <div id="openPaginationTop"></div>
+            </div>
+
+            <div class="rx-panel cx-panel" id="openPanel">
+                <div id="openStatus" aria-live="polite"></div>
+                <div id="openList" class="cx-list cx-list--cards"></div>
+            </div>
+
+            <div id="openPaginationBottom"></div>
         </div>
-        <div id="paginationTop"></div>
-    </div>
 
-    <div class="rx-panel cx-panel" id="commissionsPanel">
-        <div id="commissionsStatus" aria-live="polite"></div>
-        <div id="container"></div>
-    </div>
+        <!-- ===== Zakładka: Historia ===== -->
+        <div class="tab-pane fade" id="historyPane" role="tabpanel" aria-labelledby="historyTabLink">
+            <div class="rx-stats cx-stats" id="histStats" role="group" aria-label="Historia zleceń według statusu">
+                <button type="button" class="rx-stat cx-stat--returned" data-stat="returned" aria-pressed="false"
+                        title="Zwrócone — zlecenia zwrócone zleceniodawcy">
+                    <span class="rx-stat-value" data-stat-value>–</span>
+                    <span class="cx-stat-foot"><span class="rx-stat-label">Zwrócone</span></span>
+                </button>
+                <button type="button" class="rx-stat cx-stat--cancelled" data-stat="cancelled" aria-pressed="false"
+                        title="Anulowane — zlecenia anulowane">
+                    <span class="rx-stat-value" data-stat-value>–</span>
+                    <span class="cx-stat-foot"><span class="rx-stat-label">Anulowane</span></span>
+                </button>
+            </div>
 
-    <div id="paginationBottom"></div>
+            <div class="rx-filterbar cx-filterbar">
+                <div class="cx-summary"><span id="histSummary">Wczytywanie historii…</span></div>
+                <div id="histPaginationTop"></div>
+            </div>
+
+            <div class="rx-panel cx-panel" id="histPanel">
+                <div id="histStatus" aria-live="polite"></div>
+                <div id="histList" class="cx-list cx-list--rows"></div>
+            </div>
+
+            <div id="histPaginationBottom"></div>
+        </div>
+    </div>
 </div>
 
 <script>

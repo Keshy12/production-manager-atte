@@ -1,17 +1,28 @@
 /**
  * commissions-view-renderer.js
  *
- * Renderer listy zleceń (/commissions).
+ * Renderer listy zleceń (/commissions) — DWIE ZAKŁADKI.
+ *
+ * Klasa CommissionsRenderer obsługuje JEDNĄ zakładkę (pane):
+ *   • „Do wykonania" → karty zwarte  (szablon commissionCardCompact)
+ *   • „Historia"      → wiersze       (szablon commissionRow) + pełna karta
+ *                                         w kontenerze .cx-hrow-detail
  *
  * Odpowiada za:
  *   • wywołanie endpointu POST /components/Commissions/get-commissions.php
- *   • budowanie payloadu (kontrakt zamrożony — patrz niżej)
- *   • renderowanie kart z szablonu PHP (script[data-template="commissionCard"])
- *   • paginację (#paginationTop / #paginationBottom)
- *   • liczniki na kafelkach statusów ([data-stat-value])
+ *   • budowanie payloadu (każda zakładka wysyła TYLKO swoje filtry)
+ *   • renderowanie kart / wierszy z szablonów PHP (script[data-template])
+ *   • paginację (#…PaginationTop / #…PaginationBottom)
+ *   • liczniki na kafelkach statusów ([data-stat-value]) i odznaczki zakładek
+ *   • podsumowanie (#openSummary / #histSummary)
+ *   • stany puste / błędne w obrębie swojej zakładki
+ *
+ * Sterowanie filtrami, przełączanie zakładek, widoczność kontrolek,
+ * zestawy statusów (kafelki) i synchronizacja ukrytych inputów
+ * (#type, #state, #showCancelled) trzyma commissions-view-main.js.
  *
  * Kontrakt endpointu (form-encoded → JSON):
- *   states[]        string[]  active|completed|returned|cancelled  (pusta = wszystkie)
+ *   states[]        string[]  active|completed|returned|cancelled
  *   states_set      1         zawsze — serwer ma wiedzieć, że statusy zarządza klient
  *   priorities[]    string[]  none|standard|urgent|critical
  *   receivers[]     int[]     id userów
@@ -25,23 +36,18 @@
  *   date_from       YYYY-MM-DD ('' = brak)
  *   date_to         YYYY-MM-DD ('' = brak)
  *   group_together  1|0
+ *   sort            date|priority
  *   page            int >= 1
  *   items_per_page  int
  *
  * Odpowiedź:
  *   { commissions: [...], totalCount, hasNextPage, currentPage,
  *     counts: {active,completed,returned,cancelled}, scope: {isAdmin,restricted} }
- *
- * Sterowanie filtrami (kafelki, segment typu, pickery, wyszukiwarka, zakres
- * dat, czyszczenie, odświeżenie) oraz synchronizację ukrytych inputów
- * (#type, #state, #showCancelled) trzyma commissions-view-main.js.
  */
 
 // ---- Stałe strony -------------------------------------------------------
 
 // Presety zakresu dat w pasku filtrów (przyciski #rangeSeg).
-// Domyślny zakres to WSZYSTKIE daty — brak okna czasowego, żeby nie
-// ukrywać aktywnych zleceń sprzed 90 dni.
 const COMMISSIONS_RANGE_PRESETS = [30, 90, 365];
 const COMMISSIONS_ITEMS_PER_PAGE = 20;
 const COMMISSIONS_STATES = ['active', 'completed', 'returned', 'cancelled'];
@@ -51,6 +57,14 @@ const COMMISSIONS_STATE_LABELS = {
     returned: 'zwrócone',
     cancelled: 'anulowane'
 };
+
+// Odznaczki na zakładkach. `counts` w odpowiedzi liczone są BEZ filtra
+// statusu, więc zawiera komplet stanów — każda odpowiedź aktualizuje
+// obie odznaczki.
+const COMMISSIONS_BADGE_GROUPS = [
+    { selector: '#openCountBadge', states: ['active', 'completed'] },
+    { selector: '#historyCountBadge', states: ['returned', 'cancelled'] }
+];
 
 // ---- Pomocnicze (globalne) ---------------------------------------------
 // Te same wzorce co w /purchase/documents (documents-view.js) — świadomie
@@ -93,16 +107,51 @@ function activeRange(from, to) {
     return null;
 }
 
-// Instancja renderera — trzymana globalnie, żeby window.refreshCommissions()
-// działało niezależnie od kolejności ładowania skryptów.
-let commissionsRendererInstance = null;
+// ---- Stan globalny renderera -------------------------------------------
+
+// Wszystkie instancje (jedna na zakładkę) — potrzebne do stanu przycisku
+// „Odśwież" (nie może być aktywny, gdy którakolwiek zakładka się ładuje).
+const commissionsRendererInstances = [];
+
+// Aktywna zakładka — window.refreshCommissions() odświeża właśnie ją.
+let commissionsActiveRenderer = null;
+
+// Handler „klik poza puchawką zamyka ją" — spięty RAZ, nie na instancję.
+let commissionsPopoverHandlerBound = false;
+
+/**
+ * Ustawienie aktywnej zakładki (wywoływane przez commissions-view-main.js).
+ */
+function setActiveCommissionsRenderer(renderer) {
+    commissionsActiveRenderer = renderer || null;
+}
+
+/**
+ * Przycisk „Odśwież" jest zablokowany, gdy którakolwiek zakładka się ładuje.
+ */
+function updateRefreshButtonState() {
+    let busy = false;
+    commissionsRendererInstances.forEach((renderer) => {
+        if (renderer.isLoading) busy = true;
+    });
+    $('#refreshCommissions').prop('disabled', busy);
+}
+
+// =====================================================================
+// Renderer jednej zakładki
+// =====================================================================
 
 class CommissionsRenderer {
-    constructor() {
-        this.commissionCardTemplate = [];
+    /**
+     * @param {Object} config Opis zakładki (patrz COMMISSIONS_PANE_CONFIG
+     *                         w commissions-view-main.js).
+     */
+    constructor(config) {
+        this.config = config || {};
+        this.key = this.config.key || 'default';
         this.currentPage = 1;
         this.totalItems = 0;
-        this.itemsPerPage = COMMISSIONS_ITEMS_PER_PAGE;
+        this.itemsPerPage = this.config.itemsPerPage || COMMISSIONS_ITEMS_PER_PAGE;
         this.hasNextPage = false;
         this.isLoading = false;
         this.hasLoadedOnce = false;
@@ -111,8 +160,9 @@ class CommissionsRenderer {
         this.counts = { active: 0, completed: 0, returned: 0, cancelled: 0 };
         this.scope = { isAdmin: false, restricted: false };
         this.endpoint = this.resolveEndpoint();
+        this.templates = {};
 
-        this.init();
+        commissionsRendererInstances.push(this);
     }
 
     resolveEndpoint() {
@@ -127,10 +177,33 @@ class CommissionsRenderer {
         return base + '/Commissions/get-commissions.php';
     }
 
-    init() {
-        const $tpl = $('script[data-template="commissionCard"]');
-        this.commissionCardTemplate = $tpl.length ? $tpl.text().split(/\$\{(.+?)\}/g) : [];
-        commissionsRendererInstance = this;
+    // =====================================================================
+    // Szablony
+    // =====================================================================
+
+    /**
+     * Szablon z DOM: script[data-template="NAME"].
+     * Treść dzielimy na /\$\{(.+?)\}/g — nazwy tokenów zmieniają się z
+     * literąłowymi fragmentami (parzyste = literale, nieparzyste = tokeny).
+     */
+    templateParts(name) {
+        if (this.templates[name]) return this.templates[name];
+
+        const $tpl = $('script[data-template="' + name + '"]');
+        this.templates[name] = $tpl.length ? $tpl.text().split(/\$\{(.+?)\}/g) : [];
+        return this.templates[name];
+    }
+
+    renderTemplate(name, card) {
+        if (!card) return '';
+        const parts = this.templateParts(name);
+        if (!parts.length) return '';
+
+        return parts.map((token, i) => {
+            if (i % 2 === 0) return token;
+            const value = card[token];
+            return (value === null || value === undefined) ? '' : value;
+        }).join('');
     }
 
     // =====================================================================
@@ -180,9 +253,10 @@ class CommissionsRenderer {
             if (data.counts) this.counts = data.counts;
             if (data.scope) this.scope = data.scope;
 
-            this.renderCommissions(commissions);
+            this.renderList(commissions);
             this.renderPagination();
             this.updateTileCounts(this.counts);
+            this.updateBadges(this.counts);
             this.updateSummary();
         })
         .fail((xhr) => {
@@ -198,8 +272,8 @@ class CommissionsRenderer {
                 '<button type="button" class="btn btn-sm rx-btn-quiet js-commissions-retry">'
               + '<i class="bi bi-arrow-clockwise"></i> Spróbuj ponownie</button>'
             ));
-            $('#commissionsSummary').text('Lista niedostępna.');
-            $('#paginationTop, #paginationBottom').empty();
+            $(this.config.summary).text('Lista niedostępna.');
+            this.clearPagination();
         })
         .always(() => {
             if (seq !== this.requestSeq) return;
@@ -257,36 +331,74 @@ class CommissionsRenderer {
         };
     }
 
-    // Payload wg zamrożonego kontraktu. Czytamy DOM — to jedno źródło
-    // prawdy: commissions-view-main.js pilnuje, żeby ukryte inputy
-    // (#type, #state, #showCancelled) trzymały się reszty filtrów.
+    /**
+     * Payload wg zamrożonego kontraktu — PER ZAKŁADKA.
+     *
+     * Każda zakładka wysyła TYLKO te filtry, które są w niej widoczne.
+     * Filtry należące do drugiej zakładki są wysyłane jako puste/0, żeby
+     * ustawienie z drugiej zakładki nie „przeciekło" do tej.
+     */
     buildPayload() {
-        return {
+        const payload = {
             states: this.readStates(),
             states_set: 1,
-            priorities: this.readMulti('#priority'),
-            receivers: this.readIntList('#user'),
-            warehouse_from: this.readInt('#transferFrom'),
-            warehouse_to: this.readInt('#transferTo'),
+            sort: this.config.sort === 'priority' ? 'priority' : 'date',
             device_type: this.readDeviceType(),
             device_id: this.readInt('#list__device'),
             laminate_id: this.readInt('#laminate'),
             version: this.readVersion(),
+            receivers: this.readIntList('#user'),
             search: String($('#search').val() || '').trim(),
-            date_from: String($('#dateFrom').val() || ''),
-            date_to: String($('#dateTo').val() || ''),
-            group_together: $('#groupTogether').prop('checked') ? 1 : 0,
             page: this.currentPage,
             items_per_page: this.itemsPerPage
         };
+
+        // Magazyny — tylko zakładka „Do wykonania".
+        if (this.config.sendWarehouse) {
+            payload.warehouse_from = this.readInt('#transferFrom');
+            payload.warehouse_to = this.readInt('#transferTo');
+        } else {
+            payload.warehouse_from = 0;
+            payload.warehouse_to = 0;
+        }
+
+        // Priorytet — tylko zakładka „Do wykonania".
+        if (this.config.sendPriorities) {
+            payload.priorities = this.readMulti('#priority');
+        } else {
+            payload.priorities = [];
+        }
+
+        // Grupowanie — w obu zakładkach (przełącznik jest widoczny w obu).
+        if (this.config.sendGroup) {
+            payload.group_together = $('#groupTogether').prop('checked') ? 1 : 0;
+        } else {
+            payload.group_together = 0;
+        }
+
+        // Daty — tylko zakładka „Historia".
+        if (this.config.sendDates) {
+            payload.date_from = String($('#dateFrom').val() || '');
+            payload.date_to = String($('#dateTo').val() || '');
+        } else {
+            payload.date_from = '';
+            payload.date_to = '';
+        }
+
+        return payload;
     }
 
+    /**
+     * Zestaw statusów tej zakładki (źródło prawdy: commissions-view-main.js).
+     */
     readStates() {
-        const raw = $('#state').val();
+        const getter = (typeof this.config.getStates === 'function') ? this.config.getStates : null;
+        const raw = getter ? getter() : (this.config.states || []);
         const list = Array.isArray(raw) ? raw : (raw ? [raw] : []);
+        const strings = list.map(String);
         const out = [];
         COMMISSIONS_STATES.forEach((s) => {
-            if (list.map(String).indexOf(s) !== -1) out.push(s);
+            if (strings.indexOf(s) !== -1) out.push(s);
         });
         return out;
     }
@@ -327,45 +439,78 @@ class CommissionsRenderer {
     // =====================================================================
 
     showStatus(html) {
-        $('#container').addClass('d-none').empty();
-        $('#commissionsStatus').removeClass('d-none').html(html);
+        $(this.config.list).addClass('d-none').empty();
+        $(this.config.status).removeClass('d-none').html(html);
     }
 
     showList() {
-        $('#commissionsStatus').addClass('d-none').empty();
-        $('#container').removeClass('d-none');
+        $(this.config.status).addClass('d-none').empty();
+        $(this.config.list).removeClass('d-none');
     }
 
-    renderCommissions(commissions) {
+    renderList(commissions) {
         if (!commissions || commissions.length === 0) {
             this.showStatus(this.emptyStateHtml());
             return;
         }
 
-        const $container = $('#container');
         this.showList();
-        $container.empty();
 
-        commissions.forEach((commission) => {
-            $container.append(this.renderCard(commission));
-        });
+        if (this.config.mode === 'rows') {
+            this.renderRows(commissions);
+        } else {
+            this.renderCards(commissions);
+        }
 
         this.initializePopovers();
     }
 
-    renderCard(commission) {
-        if (!commission) return '';
-        return this.commissionCardTemplate
-            .map((token, i) => {
-                if (i % 2 === 0) return token;
-                const value = commission[token];
-                return (value === null || value === undefined) ? '' : value;
-            })
-            .join('');
+    /**
+     * Zakładka „Do wykonania" — karty zwarte.
+     */
+    renderCards(commissions) {
+        const $container = $(this.config.list);
+        $container.empty();
+
+        const html = commissions.map((commission) => {
+            return this.renderTemplate(this.config.cardTemplate, commission);
+        }).join('');
+
+        $container.html(html);
+    }
+
+    /**
+     * Zakładka „Historia" — gęste wiersze; po rozwinięciu wiersza
+     * w kontenerze .cx-hrow-detail ląduje PEŁNA karta zlecenia.
+     */
+    renderRows(commissions) {
+        const $container = $(this.config.list);
+        $container.empty();
+
+        const details = Object.create(null);
+        let html = '';
+
+        commissions.forEach((commission) => {
+            if (!commission) return;
+            html += this.renderTemplate(this.config.rowTemplate, commission);
+            details[String(commission.id)] = this.renderTemplate(this.config.detailTemplate, commission);
+        });
+
+        $container.html(html);
+
+        // Pełna karta do kontenera #cxHist-<id> w danym wierszu.
+        $container.find('.cx-hrow-detail').each(function () {
+            const id = String(this.id || '').replace(/^cxHist-/, '');
+            const cardHtml = details[id];
+            if (cardHtml !== undefined) $(this).html(cardHtml);
+        });
     }
 
     initializePopovers() {
+        if (typeof $.fn.popover !== 'function') return;
+
         const $buttons = $('.commission-info-btn');
+        if (!$buttons.length) return;
 
         $buttons.popover('dispose');
         $buttons.popover({
@@ -375,16 +520,20 @@ class CommissionsRenderer {
             container: 'body'
         });
 
-        // Klikanie poza puchawką zamyka ją — handler jest namespaced,
-        // żeby nie mnożyć się przy każdym renderze listy.
-        $(document).off('click.commissionsPopover').on('click.commissionsPopover', function (e) {
-            const $target = $(e.target);
+        // Klikanie poza puchawką zamyka ją — handler jest namespaced
+        // i spięty RAZ (nie na instancję), żeby się nie mnożył.
+        if (!commissionsPopoverHandlerBound) {
+            commissionsPopoverHandlerBound = true;
 
-            if (!$target.closest('.commission-info-btn').length &&
-                !$target.closest('.popover').length) {
-                $('.commission-info-btn').popover('hide');
-            }
-        });
+            $(document).off('click.commissionsPopover').on('click.commissionsPopover', function (e) {
+                const $target = $(e.target);
+
+                if (!$target.closest('.commission-info-btn').length &&
+                    !$target.closest('.popover').length) {
+                    $('.commission-info-btn').popover('hide');
+                }
+            });
+        }
 
         $buttons.off('click.commissionsPopover').on('click.commissionsPopover', function (e) {
             e.stopPropagation();
@@ -430,15 +579,21 @@ class CommissionsRenderer {
     }
 
     // =====================================================================
-    // Kafelki statusów
+    // Kafelki statusów i odznaczki zakładek
     // =====================================================================
 
+    /**
+     * Liczniki kafelków TEJ zakładki (tylko jej statusów).
+     */
     updateTileCounts(counts) {
         const c = counts || {};
-        this.tileElements().each(function () {
+        const $stats = $(this.config.stats);
+
+        $stats.find('[data-stat]').each(function () {
             const key = $(this).attr('data-stat');
             const raw = (key in c) ? c[key] : null;
             const n = (raw === null || raw === undefined) ? null : parseInt(raw, 10);
+
             $(this).find('[data-stat-value]').text(
                 (n === null || isNaN(n)) ? '–' : n
             );
@@ -448,8 +603,21 @@ class CommissionsRenderer {
         });
     }
 
-    tileElements() {
-        return $('.cx-stat-group [data-stat]').add($('#commissionsView [data-stat]'));
+    /**
+     * Odznaczki zakładek — aktualizowane z KAŻDEJ odpowiedzi (liczniki
+     * w `counts` są policzone bez filtra statusu, więc zawierają komplet).
+     */
+    updateBadges(counts) {
+        const c = counts || {};
+
+        COMMISSIONS_BADGE_GROUPS.forEach((group) => {
+            let sum = 0;
+            group.states.forEach((state) => {
+                const n = parseInt(c[state], 10);
+                if (!isNaN(n)) sum += n;
+            });
+            $(group.selector).text(sum);
+        });
     }
 
     // =====================================================================
@@ -457,7 +625,7 @@ class CommissionsRenderer {
     // =====================================================================
 
     updateSummary() {
-        const $el = $('#commissionsSummary');
+        const $el = $(this.config.summary);
         if (!$el.length) return;
 
         const n = this.totalItems;
@@ -476,6 +644,9 @@ class CommissionsRenderer {
     }
 
     rangeText() {
+        // Zakładka „Do wykonania" nie ma filtra dat — wszystkie daty.
+        if (!this.config.useDateRange) return 'ze wszystkich dat';
+
         const from = String($('#dateFrom').val() || '');
         const to = String($('#dateTo').val() || '');
         const r = activeRange(from, to);
@@ -495,21 +666,30 @@ class CommissionsRenderer {
 
     renderPagination() {
         const html = this.buildPaginationHtml();
-        $('#paginationTop').html(html);
-        $('#paginationBottom').html(html);
+        $(this.config.paginationTop).html(html);
+        $(this.config.paginationBottom).html(html);
 
         this.attachPaginationHandlers();
     }
 
+    clearPagination() {
+        $(this.config.paginationTop).empty();
+        $(this.config.paginationBottom).empty();
+    }
+
     /**
-     * Handlery paginacji — przypięte delegacyjnie do #paginationTop /
-     * #paginationBottom, żeby nie kolidować z innymi widgetami na stronie.
+     * Handlery paginacji — przypięte delegacyjnie do kontenerów TEJ
+     * zakładki (namespace per zakładka), żeby zakładki się nie kłóciły.
      */
     attachPaginationHandlers() {
-        const btnSelector = '#paginationTop .pagination-btn, #paginationBottom .pagination-btn';
+        const ns = '.commissionsPagination.' + this.key;
+        const top = this.config.paginationTop;
+        const bottom = this.config.paginationBottom;
 
-        $(document).off('click.commissionsPagination', btnSelector)
-            .on('click.commissionsPagination', btnSelector, (e) => {
+        const btnSelector = top + ' .pagination-btn, ' + bottom + ' .pagination-btn';
+
+        $(document).off('click' + ns, btnSelector)
+            .on('click' + ns, btnSelector, (e) => {
                 e.preventDefault();
                 const action = $(e.currentTarget).data('action');
                 if (action === 'first') this.goToPage(1);
@@ -517,19 +697,20 @@ class CommissionsRenderer {
                 else if (action === 'next') this.goToPage(this.currentPage + 1);
             });
 
-        const itemSelector = '#paginationTop .page-dropdown-item, #paginationBottom .page-dropdown-item';
+        const itemSelector = top + ' .page-dropdown-item, ' + bottom + ' .page-dropdown-item';
 
-        $(document).off('click.commissionsPaginationItem', itemSelector)
-            .on('click.commissionsPaginationItem', itemSelector, (e) => {
+        $(document).off('click' + ns + 'Item', itemSelector)
+            .on('click' + ns + 'Item', itemSelector, (e) => {
                 e.preventDefault();
                 const page = parseInt($(e.currentTarget).data('page'), 10);
                 if (page && page >= 1) this.goToPage(page);
             });
 
-        const customSelector = '#paginationTop .go-to-custom-page, #paginationBottom .go-to-custom-page';
+        const customSelector = top + ' .go-to-custom-page, ' + bottom + ' .go-to-custom-page';
 
-        $(document).off('click.commissionsPaginationCustom', customSelector)
-            .on('click.commissionsPaginationCustom', customSelector, (e) => {
+        $(document).off('click' + ns + 'Custom', customSelector)
+            .on('click' + ns + 'Custom', customSelector, (e) => {
+                e.preventDefault();
                 const page = parseInt(
                     $(e.currentTarget).closest('.input-group').find('.custom-page-input').val(),
                     10
@@ -537,10 +718,10 @@ class CommissionsRenderer {
                 if (page && page >= 1) this.goToPage(page);
             });
 
-        const inputSelector = '#paginationTop .custom-page-input, #paginationBottom .custom-page-input';
+        const inputSelector = top + ' .custom-page-input, ' + bottom + ' .custom-page-input';
 
-        $(document).off('keypress.commissionsPaginationInput', inputSelector)
-            .on('keypress.commissionsPaginationInput', inputSelector, (e) => {
+        $(document).off('keypress' + ns + 'Input', inputSelector)
+            .on('keypress' + ns + 'Input', inputSelector, (e) => {
                 if (e.which === 13) {
                     e.preventDefault();
                     const page = parseInt($(e.currentTarget).val(), 10);
@@ -548,10 +729,10 @@ class CommissionsRenderer {
                 }
             });
 
-        const menuSelector = '#paginationTop .page-dropdown-menu, #paginationBottom .page-dropdown-menu';
+        const menuSelector = top + ' .page-dropdown-menu, ' + bottom + ' .page-dropdown-menu';
 
-        $(document).off('click.commissionsPaginationMenu', menuSelector)
-            .on('click.commissionsPaginationMenu', menuSelector, (e) => {
+        $(document).off('click' + ns + 'Menu', menuSelector)
+            .on('click' + ns + 'Menu', menuSelector, (e) => {
                 if ($(e.target).closest('.input-group').length > 0 ||
                     $(e.target).hasClass('custom-page-input')) {
                     e.stopPropagation();
@@ -689,8 +870,8 @@ class CommissionsRenderer {
     // =====================================================================
 
     setBusy(on) {
-        $('#refreshCommissions').prop('disabled', on);
-        $('#commissionsPanel').toggleClass('is-loading', on && this.hasLoadedOnce);
+        $(this.config.panel).toggleClass('is-loading', on && this.hasLoadedOnce);
+        updateRefreshButtonState();
     }
 
     showError(message) {
@@ -699,7 +880,9 @@ class CommissionsRenderer {
             setAlert(message, 'danger');
             return;
         }
-        showErrorMessage(message);
+        if (typeof showErrorMessage === 'function') {
+            showErrorMessage(message);
+        }
     }
 }
 
@@ -741,14 +924,15 @@ function showErrorMessage(message) {
     }, 5000);
 }
 
-// Odświeżenie listy (wywoływane po edycji zlecenia) — zostawiamy
-// bieżącą stronę, operator nie traci miejsca na liście.
+// Odświeżenie listy (wywoływane po edycji zlecenia) — odświeżamy AKTYWNĄ
+// zakładkę i zostawiamy bieżącą stronę, operator nie traci miejsca.
 function refreshCommissions() {
-    if (commissionsRendererInstance) {
-        commissionsRendererInstance.render();
+    if (commissionsActiveRenderer) {
+        commissionsActiveRenderer.render();
     }
 }
 
 window.refreshCommissions = refreshCommissions;
 window.showSuccessMessage = showSuccessMessage;
 window.showErrorMessage = showErrorMessage;
+window.setActiveCommissionsRenderer = setActiveCommissionsRenderer;

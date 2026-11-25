@@ -157,6 +157,14 @@ try {
     $itemsPerPage   = max(1, min(50, $itemsPerPage));
     $offset = ($page - 1) * $itemsPerPage;
 
+    // --- sortowanie ---------------------------------------------------------
+    // 'priority' => Krytyczny, Pilny, Standardowy, Brak (w grupie: najnowsze)
+    // 'date'     => najnowsze najpierw (domyślne dla pozostałych wartości)
+    $sort = trim((string)($post['sort'] ?? ''));
+    if (!in_array($sort, ['priority', 'date'], true)) {
+        $sort = 'date';
+    }
+
     // ================================================================ warunki SQL
     // $commonConds — wszystkie filtry POZA filtrem statusu (i poza is_cancelled,
     // który zależy od tego czy `cancelled` jest wybranym statusem).
@@ -252,13 +260,21 @@ try {
         $listConds[] = "cl.state IN (" . implode(', ', $quotedStates) . ")";
     }
 
+    // --- kolejność wierszy (whitelist — nigdy surowa wartość w SQL) -----------
+    if ($sort === 'priority') {
+        $orderBy = "CASE cl.priority WHEN 'critical' THEN 3 WHEN 'urgent' THEN 2"
+            . " WHEN 'standard' THEN 1 ELSE 0 END DESC, cl.created_at DESC, cl.id DESC";
+    } else {
+        $orderBy = "cl.created_at DESC, cl.id DESC";
+    }
+
     $rows = $MsaDB->query(
         "SELECT cl.id, cl.created_by, cl.warehouse_from_id, cl.warehouse_to_id,
                 cl.device_type, cl.bom_id, cl.qty, cl.qty_produced, cl.qty_returned,
                 cl.state, cl.priority, cl.is_cancelled, cl.created_at
            FROM `commission__list` cl
           WHERE " . implode(' AND ', $listConds) . "
-          ORDER BY cl.created_at DESC, cl.id DESC",
+          ORDER BY " . $orderBy,
         \PDO::FETCH_ASSOC
     );
 
