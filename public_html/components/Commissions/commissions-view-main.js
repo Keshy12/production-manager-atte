@@ -41,6 +41,28 @@ let commissionsHistoryRenderer = null;
 // Czy zakładka historii już ustawiła domyślny zakres dat (90 dni)?
 let commissionsHistoryRangeReady = false;
 
+// Stan zakładki „Do wykonania": 'landing' (wybór urządzenia, bez kart) |
+// 'device' (karty wybranego urządzenia) | 'all' (wszystkie otwarte zlecenia).
+let commissionsOpenState = 'landing';
+
+// Wybrane urządzenie: { type, id, name, description, openCount, qtyTotal } | null.
+let commissionsOpenDevice = null;
+
+// Urządzenia z otwartymi zleceniami (odpowiedź get-commission-devices.php).
+let commissionsDevices = [];
+let commissionsDevicesLoaded = false;
+let commissionsDevicesLoading = false;
+let commissionsDevicesScope = { isAdmin: false, restricted: false };
+
+// Katalog wszystkich urządzeń z ukrytych selectów (budowany leniwie).
+let commissionsCatalogue = null;
+
+// Timer zwłoki dla wyszukiwarki urządzeń w chooserze.
+let commissionsDeviceSearchTimer = null;
+
+const COMMISSIONS_DEVICE_SEARCH_MIN = 2;
+const COMMISSIONS_DEVICE_SEARCH_LIMIT = 60;
+
 // Domyślne zestawy statusów w każdej zakładce.
 const COMMISSIONS_PANE_DEFAULT_STATES = {
     open: ['active', 'completed'],
@@ -55,8 +77,8 @@ const commissionsPaneStates = {
 
 // Które komórki paska filtrów są widoczne w której zakładce.
 const COMMISSIONS_PANE_VISIBLE_CELLS = {
+    // Typ, wyszukiwarka, urządzenie, laminat i wersja: zastępuje je chooser.
     open: [
-        '#typeSegCell', '#searchCell', '#deviceCell', '#laminateCell', '#versionCell',
         '#fromCell', '#toCell', '#userCell', '#priorityCell', '#groupToggleCell'
     ],
     history: [
@@ -94,6 +116,21 @@ const COMMISSIONS_PANE_CONFIG = {
         sendGroup: true,
         sendDates: false,
         useDateRange: false,
+        // Wyszukiwarka paska filtrów należy do historii; tu szuka chooser.
+        sendSearch: false,
+        groupByReceiver: true,
+        idleTitle: 'Wybierz urządzenie',
+        idleText: 'Wskaż, nad czym pracujesz — zobaczysz tylko jego otwarte zlecenia.',
+        // Landing: bez zapytania o zlecenia.
+        canLoad: function () {
+            return commissionsOpenState !== 'landing';
+        },
+        onIdle: function () {
+            loadOpenDevices();
+        },
+        isAdmin: function () {
+            return commissionsDevicesScope.isAdmin === true;
+        },
         states: COMMISSIONS_PANE_DEFAULT_STATES.open.slice(),
         getStates: function () {
             return getPaneStates('open');
@@ -349,11 +386,14 @@ function isPaneDefaultState(key) {
     if (String($('#transferTo').val() || '') !== '') return false;
     if (($('#user').val() || []).length > 0) return false;
     if (($('#priority').val() || []).length > 0) return false;
-    if (String($('#search').val() || '').trim() !== '') return false;
+    if (key === 'history' && String($('#search').val() || '').trim() !== '') return false;
     if (String($('#list__device').val() || '') !== '') return false;
     if (String($('#laminate').val() || '') !== '') return false;
     if (String($('#version').val() || '') !== '') return false;
     if ($('#groupTogether').prop('checked')) return false;
+
+    // „Do wykonania": wybrane urządzenie / stan „wszystkie" to nie stan domyślny.
+    if (key === 'open' && commissionsOpenState !== 'landing') return false;
 
     // Zakres dat dotyczy tylko zakładki historii.
     if (key === 'history') {
@@ -475,7 +515,20 @@ function filtersChanged() {
  * inputów, reset strony i wczytanie zawartości zakładki.
  */
 function activatePane(key) {
+    const previous = commissionsActivePane;
     commissionsActivePane = key;
+
+    // Filtr urządzenia jest wspólny dla obu zakładek: wybór z choosera
+    // nie może „przeciec" do historii (i odwrotnie).
+    if (key === 'history') {
+        if (previous === 'open' && commissionsOpenState === 'device') {
+            setDeviceType('all');
+        }
+    } else if (commissionsOpenState === 'device' && commissionsOpenDevice) {
+        applyOpenDeviceFilter(commissionsOpenDevice);
+    } else if (commissionsDeviceType !== 'all') {
+        setDeviceType('all');
+    }
 
     // Pierwsze wejście w historię → domyślny zakres 90 dni.
     if (key === 'history' && !commissionsHistoryRangeReady) {
@@ -486,6 +539,10 @@ function activatePane(key) {
     applyPaneVisibility(key);
     syncLegacyInputs();
     syncFilterUi();
+
+    if (key === 'open') {
+        applyOpenStateUi();
+    }
 
     const renderer = getRenderer(key);
     if (!renderer) return;
@@ -550,6 +607,316 @@ function applyPaneVisibility(key) {
         const visible = allowed.indexOf(cell) !== -1 && cellAllowedForDeviceType(cell);
         $cell.toggleClass('d-none', !visible);
     });
+}
+
+// =====================================================================
+// Zakładka „Do wykonania" — chooser urządzenia
+// =====================================================================
+
+function commissionsEscape(value) {
+    return $('<div>').text(value === null || value === undefined ? '' : String(value)).html();
+}
+
+// Małe litery, bez znaków diakrytycznych (ł nie rozkłada się w NFD — osobno).
+function commissionsNorm(value) {
+    return String(value || '')
+        .toLowerCase()
+        .replace(/ł/g, 'l')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+}
+
+/**
+ * Katalog urządzeń z ukrytych selectów #list__sku / #list__tht / #list__smd.
+ * Zwraca { list: [{type,id,name,description,hay}], byKey: {'tht:12': item} }.
+ */
+function getCommissionsCatalogue() {
+    if (commissionsCatalogue) return commissionsCatalogue;
+
+    const list = [];
+    const byKey = Object.create(null);
+
+    ['sku', 'tht', 'smd'].forEach(function (type) {
+        $('#list__' + type + ' option').each(function () {
+            const id = parseInt($(this).val(), 10);
+            if (isNaN(id) || id <= 0) return;
+
+            const name = String($(this).text() || '').trim();
+            const description = String($(this).attr('data-subtext') || '').trim();
+            const item = {
+                type: type,
+                id: id,
+                name: name,
+                description: description,
+                hay: commissionsNorm(name + ' ' + description)
+            };
+
+            list.push(item);
+            byKey[type + ':' + id] = item;
+        });
+    });
+
+    commissionsCatalogue = { list: list, byKey: byKey };
+    return commissionsCatalogue;
+}
+
+function loadOpenDevices() {
+    if (commissionsDevicesLoading) return;
+    commissionsDevicesLoading = true;
+
+    let base = '';
+    try {
+        base = COMPONENTS_PATH;
+    } catch (err) {
+        base = '';
+    }
+
+    $.ajax({
+        type: 'POST',
+        url: base + '/Commissions/get-commission-devices.php',
+        dataType: 'json'
+    })
+    .done(function (res) {
+        if (!res || res.error || !Array.isArray(res.devices)) {
+            showOpenDevicesError((res && res.error) || 'Nie udało się wczytać urządzeń.');
+            return;
+        }
+
+        commissionsDevices = res.devices;
+        commissionsDevicesLoaded = true;
+        if (res.scope) commissionsDevicesScope = res.scope;
+
+        // Odznaczka „Do wykonania" od razu na landingu: suma otwartych zleceń
+        // ze wszystkich urządzeń (odpowiedź z get-commissions.php nadpisze ją
+        // po wyborze urządzenia).
+        let openTotal = 0;
+        res.devices.forEach(function (d) {
+            openTotal += parseInt(d.openCount, 10) || 0;
+        });
+        $('#openCountBadge').text(openTotal);
+
+        // Aktualizacja nagłówka wybranego urządzenia (liczby mogły się zmienić).
+        if (commissionsOpenDevice) {
+            const fresh = findOpenDevice(commissionsOpenDevice.type, commissionsOpenDevice.id);
+            commissionsOpenDevice.openCount = fresh ? fresh.openCount : 0;
+            commissionsOpenDevice.qtyTotal = fresh ? fresh.qtyTotal : 0;
+        }
+
+        renderDeviceTiles();
+    })
+    .fail(function (xhr) {
+        showOpenDevicesError((xhr && xhr.responseJSON && xhr.responseJSON.error)
+            || 'Nie udało się wczytać urządzeń.');
+    })
+    .always(function () {
+        commissionsDevicesLoading = false;
+    });
+}
+
+function showOpenDevicesError(message) {
+    const renderer = commissionsOpenRenderer;
+    if (!renderer || commissionsOpenState !== 'landing') return;
+
+    renderer.showStatus(renderer.emptyHtml(
+        'bi-exclamation-octagon',
+        'danger',
+        'Nie udało się wczytać urządzeń',
+        commissionsEscape(message),
+        '<button type="button" class="btn btn-sm rx-btn-quiet js-commissions-devices-retry">'
+      + '<i class="bi bi-arrow-clockwise"></i> Spróbuj ponownie</button>'
+    ));
+}
+
+function findOpenDevice(type, id) {
+    for (let i = 0; i < commissionsDevices.length; i++) {
+        const d = commissionsDevices[i];
+        if (String(d.deviceType) === String(type) && parseInt(d.deviceId, 10) === parseInt(id, 10)) {
+            return {
+                type: String(d.deviceType),
+                id: parseInt(d.deviceId, 10),
+                name: String(d.name || ''),
+                description: String(d.description || ''),
+                openCount: parseInt(d.openCount, 10) || 0,
+                qtyTotal: parseInt(d.qtyTotal, 10) || 0
+            };
+        }
+    }
+    return null;
+}
+
+function openCountLabel(n) {
+    return n + ' ' + plural(n, 'otwarte', 'otwarte', 'otwartych');
+}
+
+function deviceTileHtml(item) {
+    const type = String(item.type);
+    const count = item.openCount > 0
+        ? '<span class="cx-dev-tile-count">' + openCountLabel(item.openCount) + '</span>'
+        : '';
+
+    return '<button type="button" class="cx-dev-tile" data-type="' + commissionsEscape(type)
+         + '" data-id="' + item.id + '">'
+         + '<span class="cx-dev-tile-type cx-dev-tile-type--' + commissionsEscape(type) + '">'
+         + commissionsEscape(type.toUpperCase()) + '</span>'
+         + '<span class="cx-dev-tile-name">' + commissionsEscape(item.name) + '</span>'
+         + '<span class="cx-dev-tile-desc">' + commissionsEscape(item.description) + '</span>'
+         + count
+         + '</button>';
+}
+
+/**
+ * Kafelki urządzeń: bez frazy (albo < 2 znaków) — urządzenia z otwartymi
+ * zleceniami; od 2 znaków — przeszukanie całego katalogu (max 60).
+ * Nie dotyka listy zleceń.
+ */
+function renderDeviceTiles() {
+    const $list = $('#openDeviceList');
+    const $empty = $('#openDeviceEmpty');
+    if (!$list.length) return;
+
+    const term = commissionsNorm($('#openDeviceSearch').val()).trim();
+    let items = [];
+
+    if (term.length >= COMMISSIONS_DEVICE_SEARCH_MIN) {
+        const words = term.split(/\s+/);
+        const open = Object.create(null);
+        commissionsDevices.forEach(function (d) {
+            const found = findOpenDevice(d.deviceType, d.deviceId);
+            if (found) open[found.type + ':' + found.id] = found;
+        });
+
+        const withOpen = [];
+        const others = [];
+
+        getCommissionsCatalogue().list.forEach(function (c) {
+            for (let i = 0; i < words.length; i++) {
+                if (c.hay.indexOf(words[i]) === -1) return;
+            }
+            const hit = open[c.type + ':' + c.id];
+            if (hit) {
+                withOpen.push({
+                    type: c.type, id: c.id, name: c.name, description: c.description,
+                    openCount: hit.openCount, qtyTotal: hit.qtyTotal
+                });
+            } else {
+                others.push({
+                    type: c.type, id: c.id, name: c.name, description: c.description,
+                    openCount: 0, qtyTotal: 0
+                });
+            }
+        });
+
+        items = withOpen.concat(others).slice(0, COMMISSIONS_DEVICE_SEARCH_LIMIT);
+    } else if (commissionsDevicesLoaded) {
+        commissionsDevices.forEach(function (d) {
+            const found = findOpenDevice(d.deviceType, d.deviceId);
+            if (found) items.push(found);
+        });
+    } else {
+        // Urządzenia jeszcze się ładują — nie pokazujemy „brak wyników".
+        $list.empty().removeClass('d-none');
+        $empty.addClass('d-none');
+        return;
+    }
+
+    if (items.length === 0) {
+        $list.empty().addClass('d-none');
+        $empty.removeClass('d-none');
+        return;
+    }
+
+    $empty.addClass('d-none');
+    $list.removeClass('d-none').html(items.map(deviceTileHtml).join(''));
+}
+
+/**
+ * Filtr urządzenia przez istniejące mechanizmy: ukryty #type + #list__device.
+ * Laminat i wersja zostają puste (w tej zakładce nie ma ich pickerów).
+ * Zwraca false, jeśli urządzenia nie ma w #list__device.
+ */
+function applyOpenDeviceFilter(device) {
+    setDeviceType(device.type);
+
+    const $device = $('#list__device');
+    $device.val(String(device.id));
+    if (String($device.val() || '') !== String(device.id)) {
+        // Urządzenie nie ma aktywnego BOM-u, więc nie ma go w liście
+        // źródłowej (#list__<typ>) — dodajemy je ręcznie. Bez tego klik
+        // w kafelek cicho nic by nie zrobił.
+        const $option = $('<option>', {
+            value: String(device.id),
+            text: device.name || ('#' + device.id)
+        });
+        $option.attr('data-subtext', device.description || '');
+        $device.append($option).val(String(device.id));
+    }
+
+    $('#laminate').empty().prop('disabled', true);
+    $('#version').empty().prop('disabled', true);
+    refreshPicker($('#list__device, #laminate, #version'));
+    return true;
+}
+
+/**
+ * Wygląd zakładki dla bieżącego stanu (landing | device | all).
+ */
+function applyOpenStateUi() {
+    const state = commissionsOpenState;
+
+    $('#openChooser').toggleClass('d-none', state !== 'landing');
+    $('#openDeviceHeader').toggleClass('d-none', state !== 'device');
+    $('#openList').toggleClass('is-single-device', state === 'device');
+
+    if (state === 'device' && commissionsOpenDevice) {
+        const d = commissionsOpenDevice;
+        $('#openDeviceName').text(d.name);
+        $('#openDeviceDesc').text(d.description).toggleClass('d-none', d.description === '');
+
+        const stats = d.openCount > 0
+            ? d.openCount + ' ' + plural(d.openCount, 'otwarte zlecenie', 'otwarte zlecenia', 'otwartych zleceń')
+                + ' · ' + d.qtyTotal + ' szt.'
+            : 'brak otwartych zleceń';
+        $('#openDeviceStats').text(stats);
+    }
+}
+
+/**
+ * Przejście stanu zakładki „Do wykonania". Jedno przeładowanie listy
+ * (albo stan jałowy dla landingu — bez zapytania o zlecenia).
+ */
+function setOpenState(state, device) {
+    if (state === 'device') {
+        if (!device || !applyOpenDeviceFilter(device)) return;
+        commissionsOpenDevice = device;
+    } else {
+        commissionsOpenDevice = null;
+        setDeviceType('all');
+    }
+
+    commissionsOpenState = state;
+    applyOpenStateUi();
+
+    if (commissionsActivePane === 'open') {
+        syncLegacyInputs();
+        filtersChanged();
+    }
+}
+
+function chooseOpenDevice(type, id) {
+    const found = findOpenDevice(type, id);
+    const cat = getCommissionsCatalogue().byKey[type + ':' + id];
+
+    const device = found || {
+        type: String(type),
+        id: parseInt(id, 10),
+        name: cat ? cat.name : '',
+        description: cat ? cat.description : '',
+        openCount: 0,
+        qtyTotal: 0
+    };
+
+    if (!found && cat === undefined) return;
+    setOpenState('device', device);
 }
 
 // =====================================================================
@@ -762,6 +1129,40 @@ function attachFilterHandlers() {
         togglePaneState(key, state);
     });
 
+    // --- Chooser urządzenia („Do wykonania") ----------------------------
+    // Wyszukiwarka zmienia tylko kafelki — nie przeładowuje listy zleceń.
+    $('#openDeviceSearch').on('input', function () {
+        clearTimeout(commissionsDeviceSearchTimer);
+        commissionsDeviceSearchTimer = setTimeout(renderDeviceTiles, 200);
+    });
+
+    $('#openDeviceSearch').on('keydown', function (e) {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            clearTimeout(commissionsDeviceSearchTimer);
+            renderDeviceTiles();
+        }
+    });
+
+    $('#openDeviceList').on('click', '[data-id]', function (e) {
+        e.preventDefault();
+        chooseOpenDevice(String($(this).attr('data-type')), parseInt($(this).attr('data-id'), 10));
+    });
+
+    $('#openChangeDevice').on('click', function (e) {
+        e.preventDefault();
+        setOpenState('landing');
+    });
+
+    $('#openShowAllLink').on('click', function (e) {
+        e.preventDefault();
+        setOpenState('all');
+    });
+
+    $(document).on('click', '.js-commissions-devices-retry', function () {
+        loadOpenDevices();
+    });
+
     // --- Segment typu urządzenia ----------------------------------------
     $('#typeSeg').on('click', '[data-type]', function () {
         const type = $(this).attr('data-type');
@@ -878,6 +1279,13 @@ function clearFilters() {
     const key = commissionsActivePane;
 
     setDeviceType('all');
+
+    // „Do wykonania": wyczyszczenie filtrów = powrót do wyboru urządzenia.
+    if (key === 'open') {
+        commissionsOpenState = 'landing';
+        commissionsOpenDevice = null;
+        applyOpenStateUi();
+    }
 
     $('#transferFrom').val('');
     $('#transferTo').val('');

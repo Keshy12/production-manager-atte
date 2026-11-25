@@ -7,8 +7,9 @@
  * (grupa kafelków statusu, siatka kart, uwaga o zakresie widoczności).
  *
  * Ten plik renderuje szkielet: nagłówek, kafelki statusu, pasek filtrów,
- * linijkę podsumowania i pusty panel. Karty zleceń wstawia JS z szablonu
- * commissions-card-template.php do #container.
+ * linijkę podsumowania i pusty panel. Zakładka „Do wykonania" zaczyna się
+ * od wyboru urządzenia (#openChooser); karty zleceń wstawia JS z szablonu
+ * commissions-card-compact.php do #openList.
  *
  * Domyślnie lista pokazuje tylko zlecenia AKTYWNE, a zakres dat to
  * „Wszystkie daty" (bez okna czasowego). Zakres widoczności dla
@@ -270,6 +271,52 @@ $paginationRenderer = new PaginationRenderer($currentPage, $totalItems, $itemsPe
 
         <!-- ===== Zakładka: Do wykonania ===== -->
         <div class="tab-pane fade show active" id="openPane" role="tabpanel" aria-labelledby="openTabLink">
+
+            <!-- Start: pytanie „Co wyprodukowałeś?" + katalog urządzeń z otwartymi zleceniami.
+                 Kafelki (.cx-dev-tile) wstawia JS do #openDeviceList — deviceTileHtml()
+                 w commissions-view-main.js; style w commissions-ui.css.
+                 Widoczność bloków: klasa d-none (jak reszta tej strony). -->
+            <div class="cx-chooser" id="openChooser" role="region" aria-labelledby="openDeviceHeadTitle">
+                <div class="cx-chooser-head" id="openDeviceHead">
+                    <h2 class="cx-chooser-title" id="openDeviceHeadTitle">Co wyprodukowałeś?</h2>
+                    <p class="cx-chooser-lead">
+                        Wybierz urządzenie — pokażemy zlecenia, do których możesz zgłosić produkcję.
+                    </p>
+                </div>
+
+                <div class="rx-search cx-chooser-search">
+                    <i class="bi bi-search" aria-hidden="true"></i>
+                    <input type="search" id="openDeviceSearch" class="form-control"
+                           placeholder="Szukaj po nazwie lub opisie…"
+                           aria-label="Szukaj urządzenia po nazwie lub opisie" autocomplete="off">
+                </div>
+
+                <div class="cx-chooser-list" id="openDeviceList" role="group" aria-label="Urządzenia z otwartymi zleceniami"></div>
+
+                <div class="cx-chooser-empty d-none" id="openDeviceEmpty" aria-live="polite">
+                    <i class="bi bi-search" aria-hidden="true"></i>
+                    <span>Brak urządzeń z otwartymi zleceniami pasujących do wyszukiwania.</span>
+                </div>
+
+                <div class="cx-chooser-foot">
+                    <button type="button" class="rx-link-btn cx-chooser-all" id="openShowAllLink">
+                        Pokaż wszystkie otwarte zlecenia <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Po wyborze: urządzenie jako nagłówek listy kart. -->
+            <div class="cx-device-head d-none" id="openDeviceHeader">
+                <div class="cx-device-head-main">
+                    <h3 class="cx-device-head-name" id="openDeviceName"></h3>
+                    <p class="cx-device-head-desc" id="openDeviceDesc"></p>
+                    <span class="cx-device-head-stats" id="openDeviceStats"></span>
+                </div>
+                <button type="button" class="btn btn-sm rx-btn-quiet cx-device-head-back" id="openChangeDevice">
+                    <i class="bi bi-arrow-left" aria-hidden="true"></i> Inne urządzenie
+                </button>
+            </div>
+
             <div class="rx-stats cx-stats" id="openStats" role="group" aria-label="Zlecenia otwarte według statusu">
                 <button type="button" class="rx-stat cx-stat--active" data-stat="active" aria-pressed="false"
                         title="Aktywne — zlecenia w trakcie realizacji">

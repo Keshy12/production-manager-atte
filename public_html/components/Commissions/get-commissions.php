@@ -647,6 +647,8 @@ try {
             "priority" => $priority,
             "deviceDescription" => $deviceDescMap[$type][$deviceId] ?? '',
             "deviceName" => $deviceNameMap[$type][$deviceId] ?? '',
+            "deviceType" => $type,
+            "deviceBomId" => (int)$bomId,
             "deviceLaminateAndVersion" => $deviceLaminateAndVersion,
             "state" => $state,
             "stateId" => $stateNumeric,

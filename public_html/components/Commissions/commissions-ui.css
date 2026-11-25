@@ -185,13 +185,25 @@
 .cx-page .cx-panel.is-loading .cx-list { opacity: .45; pointer-events: none; }
 
 /* Układ kontenerów należy do tej warstwy CSS (bez d-flex w markupie —
-   Bootstrap 4 daje mu display:flex !important). */
-.cx-page #openList {
+   Bootstrap 4 daje mu display:flex !important).
+
+   #openList ma dwa kształty:
+   • karty wprost w kontenerze (nie-admin) → #openList sam jest siatką;
+   • grupy .cx-work-group (admin, wg odbiorcy) → #openList to pionowy stos
+     grup, a siatką jest .cx-work-group-cards w każdej grupie. */
+.cx-page #openList,
+.cx-page .cx-work-group-cards {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
     gap: .75rem;
-    padding: .75rem;
     align-items: stretch;
+}
+.cx-page #openList { padding: .75rem; }
+.cx-page #openList:has(> .cx-work-group) {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+    padding: 1rem .75rem;
 }
 .cx-page #histList {
     display: flex;
@@ -202,35 +214,20 @@
 .cx-page #openList:empty,
 .cx-page #histList:empty { padding: 0; }
 
-/* Karty mają inline min-width 360px / max-width 400px — szerokość wyznacza
-   kolumna siatki. margin:0 !important bije .m-2. */
-.cx-page #openList > .card,
+/* Pełna karta w rozwiniętym wierszu historii ma inline min-width 360px /
+   max-width 400px — szerokość wyznacza kontener. margin:0 !important bije .m-2. */
 .cx-page .cx-hrow-detail > .card {
     min-width: 0 !important;
     max-width: none !important;
     width: 100%;
     margin: 0 !important;
 }
-.cx-page #openList > .card { transition: transform .15s ease, box-shadow .15s ease; }
-
-/* Hover: lekkie uniesienie, lewy pasek odtwarzany ze zmiennej --cx-prio
-   (!important bije inline box-shadow pełnej karty). */
-.cx-page #openList > .card:hover,
-.cx-page #openList > .card:focus-within { position: relative; z-index: 2; }
-.cx-page #openList > .card:hover {
-    transform: translateY(-3px);
-    box-shadow: -5px 0 0 0 var(--cx-prio, transparent), 0 .4rem 1rem rgba(16, 24, 40, .16) !important;
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .cx-page #openList > .card { transition: none; }
-    .cx-page #openList > .card:hover { transform: none; }
-    .cx-page .cx-hrow-toggle .bi { transition: none; }
-}
 
 /* Telefon: jedna kolumna. */
 @media (max-width: 575.98px) {
-    .cx-page #openList { grid-template-columns: 1fr; padding: .5rem; }
+    .cx-page #openList,
+    .cx-page .cx-work-group-cards { grid-template-columns: 1fr; }
+    .cx-page #openList { padding: .5rem; }
 }
 
 
@@ -406,44 +403,410 @@
 .cx-page .cx-icon-btn:focus-visible { outline: 2px solid var(--rx-accent); outline-offset: 1px; }
 
 
-/* ---- Karta kompaktowa (Do wykonania) -------------------------------- */
+/* ---- Plakietka typu urządzenia (SKU / THT / SMD) -------------------- */
 
-/* Te same tokeny co pełna karta (--cx-t-*, --cx-prio); lewy pasek
-   priorytetu to border-left, bo kompakt nie ma inline box-shadow. */
-.cx-page .cx-compact {
-    padding: .65rem .75rem .7rem;
-    border-left: 5px solid var(--cx-prio, transparent);
-    gap: .1rem;
+/* Ta sama plakietka na karcie (.cx-type-badge[data-type], wartość małymi
+   literami — wielkie robi CSS) i w kafelku choosera (.cx-dev-tile-type--*). */
+.cx-page .cx-type-badge,
+.cx-page .cx-dev-tile-type {
+    --cx-ty-bg: #eef1f5; --cx-ty-ink: #4a5562;
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.7rem;
+    padding: .18rem .4rem;
+    border-radius: .3rem;
+    background: var(--cx-ty-bg);
+    color: var(--cx-ty-ink);
+    font-size: .66rem;
+    font-weight: 700;
+    letter-spacing: .07em;
+    line-height: 1.3;
+    text-transform: uppercase;
 }
-.cx-page .cx-compact .cx-cmp-top { display: flex; align-items: flex-start; gap: .4rem; }
-.cx-page .cx-compact .cx-title { font-size: .95rem; }
-.cx-page .cx-compact .cx-icon-btn { width: 1.7rem; height: 1.7rem; margin: -.15rem -.3rem 0 0; font-size: 1rem; }
+.cx-page .cx-type-badge[data-type="sku"],
+.cx-page .cx-dev-tile-type--sku { --cx-ty-bg: #f1ecfb; --cx-ty-ink: #4b2a8a; }
+.cx-page .cx-type-badge[data-type="tht"],
+.cx-page .cx-dev-tile-type--tht { --cx-ty-bg: #e8f1ff; --cx-ty-ink: #0050a6; }
+.cx-page .cx-type-badge[data-type="smd"],
+.cx-page .cx-dev-tile-type--smd { --cx-ty-bg: #e2f5f8; --cx-ty-ink: #0d5f6c; }
 
-.cx-page .cx-cmp-meta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: .05rem .7rem;
-    margin-top: .1rem;
-    font-size: .78rem;
+
+/* ---- Start zakładki: „Co wyprodukowałeś?" (#openChooser) ------------ */
+
+/* Spokojny, wyśrodkowany panel: duże pytanie, szerokie pole szukania,
+   urządzenia jako katalog (lista, nie siatka kart). */
+.cx-page .cx-chooser {
+    max-width: 52rem;
+    margin: .25rem auto 1.5rem;
+    padding: 2.25rem 2rem 1.25rem;
+    border: 1px solid var(--rx-line);
+    border-radius: var(--rx-radius);
+    background:
+        radial-gradient(28rem 12rem at 50% -4rem, var(--rx-accent-soft), transparent 70%),
+        #fff;
+    box-shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 1rem 2.5rem -1.5rem rgba(16, 24, 40, .18);
+}
+
+.cx-page .cx-chooser-head { margin-bottom: 1.35rem; text-align: center; }
+.cx-page .cx-chooser-title {
+    margin: 0 0 .4rem;
+    font-size: 1.85rem;
+    font-weight: 700;
+    letter-spacing: -.015em;
+    line-height: 1.15;
+    color: var(--rx-ink);
+}
+.cx-page .cx-chooser-lead {
+    max-width: 30rem;
+    margin: 0 auto;
+    font-size: .95rem;
+    line-height: 1.45;
     color: var(--rx-muted);
+}
+
+.cx-page .cx-chooser-search { margin: 0 0 1rem; }
+.cx-page .cx-chooser-search > .bi { left: 1rem; font-size: 1rem; }
+.cx-page .cx-chooser-search .form-control {
+    height: 2.9rem;
+    padding-left: 2.7rem;
+    border-radius: .5rem;
+    font-size: 1rem;
+}
+
+/* Katalog: jedna ramka, wiersze oddzielone liniami, własny scroll przy
+   długiej liście (link „pokaż wszystkie" zostaje w zasięgu wzroku). */
+.cx-page .cx-chooser-list {
+    display: flex;
+    flex-direction: column;
+    max-height: min(60vh, 36rem);
+    overflow-y: auto;
+    border: 1px solid var(--rx-line);
+    border-radius: .5rem;
+    background: #fff;
+}
+.cx-page .cx-chooser-list:empty { display: none; }
+
+/* Kafelek urządzenia (markup z JS: deviceTileHtml w commissions-view-main.js):
+   <button class="cx-dev-tile" data-type data-id>
+     .cx-dev-tile-type  .cx-dev-tile-name  .cx-dev-tile-desc  [.cx-dev-tile-count]
+   Rodzeństwo bez wrappera → układ przez grid-template-areas; strzałka
+   „wejdź" to ::after (bez dodatkowego markupu).
+   .cx-dev-tile-count bywa nieobecny: column-gap = 0, odstępy niosą marginesy
+   elementów — pusta kolumna „count" ma wtedy 0 szerokości i 0 odstępu. */
+.cx-page .cx-dev-tile {
+    flex: 0 0 auto;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-areas:
+        "type name count go"
+        "type desc count go";
+    align-items: center;
+    gap: .15rem 0;
+    width: 100%;
+    padding: .75rem 1rem;
+    border: 0;
+    border-bottom: 1px solid var(--rx-line-soft);
+    background: #fff;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color .12s ease, box-shadow .12s ease;
+}
+.cx-page .cx-dev-tile:last-child { border-bottom: 0; }
+/* Reboot BS4 rysuje obrys przy każdym :focus przycisku — po kliknięciu myszą
+   zbędny; klawiatura dostaje własny stan :focus-visible niżej. */
+.cx-page .cx-dev-tile:focus:not(:focus-visible) { outline: none; }
+.cx-page .cx-dev-tile:hover,
+.cx-page .cx-dev-tile:focus-visible {
+    outline: none;
+    background: var(--rx-hover);
+    box-shadow: inset 3px 0 0 var(--rx-accent);
+}
+.cx-page .cx-dev-tile:focus-visible { box-shadow: inset 3px 0 0 var(--rx-accent), inset 0 0 0 2px rgba(0, 123, 255, .25); }
+
+.cx-page .cx-dev-tile-type { grid-area: type; align-self: start; margin: .1rem .9rem 0 0; }
+/* Nazwa: jedna linia z wielokropkiem. */
+.cx-page .cx-dev-tile-name {
+    grid-area: name;
+    min-width: 0;
+    overflow: hidden;
+    font-size: .95rem;
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--rx-ink);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.cx-page .cx-dev-tile-desc {
+    grid-area: desc;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    min-width: 0;
+    overflow: hidden;
+    font-size: .82rem;
+    line-height: 1.35;
+    color: var(--rx-muted);
+}
+.cx-page .cx-dev-tile-desc:empty { display: none; }
+
+.cx-page .cx-dev-tile-count {
+    grid-area: count;
+    margin-left: .9rem;
+    padding: .2rem .6rem;
+    border-radius: 999px;
+    background: var(--rx-accent-soft);
+    color: var(--rx-accent-ink);
+    font-size: .76rem;
+    font-weight: 700;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.cx-page .cx-dev-tile::after {
+    content: "";
+    grid-area: go;
+    width: .45rem;
+    height: .45rem;
+    margin: 0 .15rem 0 .9rem;
+    border-top: 2px solid var(--rx-faint);
+    border-right: 2px solid var(--rx-faint);
+    transform: rotate(45deg);
+    transition: transform .12s ease, border-color .12s ease;
+}
+.cx-page .cx-dev-tile:hover::after,
+.cx-page .cx-dev-tile:focus-visible::after {
+    border-color: var(--rx-accent);
+    transform: translateX(3px) rotate(45deg);
+}
+
+/* Brak wyników wyszukiwania. */
+.cx-page .cx-chooser-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: .45rem;
+    padding: 1.75rem 1rem;
+    border: 1px dashed var(--rx-line);
+    border-radius: .5rem;
+    font-size: .9rem;
+    color: var(--rx-muted);
+    text-align: center;
+}
+.cx-page .cx-chooser-empty .bi { font-size: 1.4rem; color: var(--rx-faint); }
+
+.cx-page .cx-chooser-foot { margin-top: 1.1rem; text-align: center; }
+.cx-page .cx-chooser-all { font-size: .88rem; }
+.cx-page .cx-chooser-all .bi { display: inline-block; transition: transform .12s ease; }
+.cx-page .cx-chooser-all:hover .bi { transform: translateX(3px); }
+
+@media (max-width: 575.98px) {
+    .cx-page .cx-chooser { padding: 1.5rem 1rem 1rem; }
+    .cx-page .cx-chooser-title { font-size: 1.45rem; }
+    .cx-page .cx-dev-tile {
+        grid-template-columns: auto minmax(0, 1fr);
+        grid-template-areas:
+            "type name"
+            "type desc"
+            "type count";
+        padding: .7rem .75rem;
+    }
+    .cx-page .cx-dev-tile-type { margin-right: .75rem; }
+    .cx-page .cx-dev-tile-count { justify-self: start; margin: .25rem 0 0; }
+    .cx-page .cx-dev-tile::after { display: none; }
+}
+
+
+/* ---- Wybrane urządzenie (#openDeviceHeader) ------------------------- */
+
+/* Nazwa i opis urządzenia to główne wartości widoku — nagłówek, a nie
+   przypis. Opis zawsze widoczny, przycięty do 2 linii. */
+.cx-page .cx-device-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: .75rem 1.25rem;
+    margin: 0 0 1rem;
+    padding: 1.15rem 1.25rem 1.05rem;
+    border: 1px solid var(--rx-line);
+    border-left: 4px solid var(--rx-accent);
+    border-radius: var(--rx-radius);
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(16, 24, 40, .04);
+}
+.cx-page .cx-device-head-main { min-width: 0; }
+.cx-page .cx-device-head-name {
+    margin: 0;
+    font-size: 1.45rem;
+    font-weight: 700;
+    letter-spacing: -.01em;
+    line-height: 1.2;
+    color: var(--rx-ink);
     overflow-wrap: anywhere;
 }
+.cx-page .cx-device-head-desc {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    margin: .35rem 0 0;
+    font-size: .95rem;
+    line-height: 1.45;
+    color: var(--rx-ink-2);
+}
+.cx-page .cx-device-head-desc:empty { display: none; }
+.cx-page .cx-device-head-stats {
+    display: inline-block;
+    margin-top: .6rem;
+    font-size: .8rem;
+    font-weight: 600;
+    color: var(--rx-muted);
+    font-variant-numeric: tabular-nums;
+}
+.cx-page .cx-device-head-stats:empty { display: none; }
+.cx-page .cx-device-head-back { white-space: nowrap; }
 
-/* Hero i pasek w kompakcie są zawsze widoczne (w „Do wykonania" są też
-   zlecenia ukończone) — nadpisuje regułę ukrywającą je dla nie-aktywnych. */
-.cx-page .cx-compact.cx-commission .cx-hero { display: flex; align-items: baseline; gap: .4rem; margin-top: .45rem; }
-.cx-page .cx-compact.cx-commission .cx-progress { display: block; height: .3rem; margin: .35rem 0 .5rem; }
-.cx-page .cx-compact .cx-hero-num { font-size: 1.35rem; }
+@media (max-width: 575.98px) {
+    .cx-page .cx-device-head { grid-template-columns: 1fr; padding: 1rem; }
+    .cx-page .cx-device-head-back { order: -1; justify-self: start; }
+    .cx-page .cx-device-head-name { font-size: 1.25rem; }
+}
 
-.cx-page .cx-cmp-qty {
+
+/* ---- Grupy wg odbiorcy (admin) -------------------------------------- */
+
+/* JS: <div class="cx-work-group"><div class="cx-work-group-head">Imię
+   Nazwisko<span class="rx-count">3</span></div><div class="cx-work-group-cards">…
+   Siatka kart jest w .cx-work-group-cards (reguła przy #openList wyżej). */
+.cx-page .cx-work-group { min-width: 0; }
+.cx-page .cx-work-group-head {
     display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: .1rem .75rem;
-    font-size: .75rem;
+    align-items: center;
+    gap: .5rem;
+    margin: 0 0 .7rem;
+    padding: 0 .15rem .45rem;
+    border-bottom: 1px solid var(--rx-line);
+    font-size: .92rem;
+    font-weight: 700;
+    color: var(--rx-ink);
+    overflow-wrap: anywhere;
+}
+.cx-page .cx-work-group-head:empty { display: none; }
+
+
+/* ---- Karta zlecenia „Do wykonania" (cx-work-card) ------------------- */
+
+/* Ładunek: trzy liczby. Lewy pasek = priorytet (--cx-prio), plakietka = stan.
+   Blok urządzenia (.cx-work-device) rośnie, żeby kontekst, liczby i stopka
+   kart w jednym rzędzie stały na tej samej wysokości. */
+.cx-page .cx-work-card {
+    min-width: 0;
+    border: 1px solid var(--rx-line);
+    border-left: 5px solid var(--cx-prio, var(--rx-line));
+    border-radius: .5rem;
+    transition: transform .15s ease, box-shadow .15s ease;
+}
+.cx-page .cx-work-card:hover,
+.cx-page .cx-work-card:focus-within { position: relative; z-index: 2; }
+.cx-page .cx-work-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 .4rem 1rem rgba(16, 24, 40, .13);
+}
+
+/* Urządzenie — tylko w widoku wielu urządzeń. */
+.cx-page .cx-work-device {
+    flex: 1 0 auto;
+    padding: .8rem .75rem .65rem;
+    border-bottom: 1px solid var(--rx-line-soft);
+}
+.cx-page .cx-work-device-top { display: flex; align-items: flex-start; gap: .5rem; }
+.cx-page .cx-work-device-top .cx-type-badge { margin-top: .1rem; }
+.cx-page .cx-work-device-name {
+    min-width: 0;
+    margin: 0;
+    font-size: .98rem;
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--rx-ink);
+    overflow-wrap: anywhere;
+}
+.cx-page .cx-work-device-desc {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    margin: .3rem 0 0;
+    font-size: .8rem;
+    line-height: 1.4;
     color: var(--rx-muted);
 }
-.cx-page .cx-cmp-qty b { color: var(--rx-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.cx-page .cx-work-device-desc:empty { display: none; }
+
+/* Jedno urządzenie: nazwa i opis są w nagłówku — z kart znikają. */
+.cx-page #openList.is-single-device .cx-work-device { display: none; }
+
+/* Linia kontekstu: magazyn docelowy + stan. Bez odbiorcy. */
+.cx-page .cx-work-context {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+    padding: .65rem .75rem .55rem;
+    font-size: .82rem;
+    font-weight: 600;
+    color: var(--rx-ink-2);
+}
+.cx-page .cx-work-wh { min-width: 0; overflow-wrap: anywhere; }
+.cx-page .cx-work-wh .bi { color: var(--rx-faint); }
+
+/* Trzy liczby. Kolumny auto + space-between: najdłuższa etykieta
+   („wyprodukowane") nie łamie się w karcie 280px. */
+.cx-page .cx-work-figures {
+    display: grid;
+    grid-template-columns: repeat(3, auto);
+    justify-content: space-between;
+    column-gap: .5rem;
+    margin: 0 .75rem;
+    padding: .7rem 0 .75rem;
+    border-top: 1px solid var(--rx-line-soft);
+    border-bottom: 1px solid var(--rx-line-soft);
+}
+.cx-page .cx-work-fig { display: flex; flex-direction: column; gap: .2rem; min-width: 0; }
+.cx-page .cx-work-num {
+    font-size: 1.6rem;
+    font-weight: 600;
+    line-height: 1.1;
+    color: var(--rx-ink-2);
+    font-variant-numeric: tabular-nums;
+}
+.cx-page .cx-work-fig .cx-label { font-size: .62rem; letter-spacing: .03em; white-space: nowrap; }
+/* „Do wykonania" czyta się pierwsze: kolor stanu i pełna grubość. */
+.cx-page .cx-work-fig--due .cx-work-num { font-weight: 700; color: var(--cx-t-ink); }
+.cx-page .cx-work-fig--due .cx-label { color: var(--cx-t-ink); }
+
+/* Stopka: launcher po lewej, ⋮ zawsze po prawej. */
+.cx-page .cx-work-foot {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    padding: .6rem .45rem .6rem .75rem;
+}
+.cx-page .cx-work-launch { min-width: 0; margin: 0; }
+.cx-page .cx-work-launch .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.cx-page .cx-work-menu { margin-left: auto; }
+
+/* Raport produkcji nie istnieje dla SKU; dla zleceń nieaktywnych
+   launcher też znika (jak na pulpicie). */
+.cx-page .cx-work-launch[data-device-type="sku"],
+.cx-page .cx-commission:not(.cx-tone--active) .cx-work-launch { display: none; }
 
 
 /* ---- Wiersz historii ------------------------------------------------ */
@@ -516,4 +879,19 @@
     .cx-page .cx-hrow-date    { grid-area: date; justify-self: end; }
     .cx-page .cx-hrow-detail  { padding-left: .75rem; }
     .cx-page .cx-hrow-detail > .card { max-width: none !important; }
+}
+
+
+/* ---- Ograniczony ruch (na końcu, żeby wygrać kolejnością) ----------- */
+
+@media (prefers-reduced-motion: reduce) {
+    .cx-page .cx-work-card,
+    .cx-page .cx-dev-tile,
+    .cx-page .cx-dev-tile::after,
+    .cx-page .cx-chooser-all .bi,
+    .cx-page .cx-hrow-toggle .bi { transition: none; }
+    .cx-page .cx-work-card:hover,
+    .cx-page .cx-chooser-all:hover .bi { transform: none; }
+    .cx-page .cx-dev-tile:hover::after,
+    .cx-page .cx-dev-tile:focus-visible::after { transform: rotate(45deg); }
 }

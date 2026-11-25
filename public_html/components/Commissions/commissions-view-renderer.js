@@ -210,8 +210,45 @@ class CommissionsRenderer {
     // Wczytywanie listy
     // =====================================================================
 
+    /**
+     * Stan jałowy (np. „wybierz urządzenie" w zakładce „Do wykonania") —
+     * żadnego zapytania o zlecenia, lista i liczniki wyczyszczone.
+     */
+    showIdle() {
+        this.requestSeq++;
+        this.isLoading = false;
+        this.pendingReload = false;
+        this.setBusy(false);
+
+        this.totalItems = 0;
+        this.hasNextPage = false;
+        this.clearPagination();
+        $(this.config.summary).text('');
+        this.showStatus(this.emptyHtml(
+            'bi-search',
+            '',
+            this.config.idleTitle || 'Wybierz urządzenie',
+            this.config.idleText || '',
+            ''
+        ));
+
+        if (typeof this.config.onIdle === 'function') {
+            this.config.onIdle();
+        }
+    }
+
     render() {
-        if (this.isLoading) return;
+        if (typeof this.config.canLoad === 'function' && !this.config.canLoad()) {
+            this.showIdle();
+            return;
+        }
+
+        // Zmiana filtra w trakcie ładowania nie ginie — lista przeładuje
+        // się raz, po zakończeniu bieżącego zapytania.
+        if (this.isLoading) {
+            this.pendingReload = true;
+            return;
+        }
 
         this.isLoading = true;
         this.setBusy(true);
@@ -348,7 +385,7 @@ class CommissionsRenderer {
             laminate_id: this.readInt('#laminate'),
             version: this.readVersion(),
             receivers: this.readIntList('#user'),
-            search: String($('#search').val() || '').trim(),
+            search: this.config.sendSearch === false ? '' : String($('#search').val() || '').trim(),
             page: this.currentPage,
             items_per_page: this.itemsPerPage
         };
@@ -471,6 +508,43 @@ class CommissionsRenderer {
     renderCards(commissions) {
         const $container = $(this.config.list);
         $container.empty();
+
+        const isAdmin = this.scope.isAdmin === true
+            || (typeof this.config.isAdmin === 'function' && this.config.isAdmin() === true);
+
+        // Admin: karty pogrupowane wg zleceniobiorcy (kolejność pierwszego
+        // wystąpienia). Nie-admin: karty wprost w kontenerze, bez imion.
+        if (this.config.groupByReceiver && isAdmin) {
+            const order = [];
+            const groups = Object.create(null);
+
+            commissions.forEach((commission) => {
+                if (!commission) return;
+                const key = String(commission.receivers || '');
+                if (!groups[key]) {
+                    groups[key] = {
+                        name: String(commission.receiversName || '').trim() || 'Bez zleceniobiorcy',
+                        cards: [],
+                        count: 0
+                    };
+                    order.push(key);
+                }
+                groups[key].cards.push(this.renderTemplate(this.config.cardTemplate, commission));
+                groups[key].count++;
+            });
+
+            const esc = (s) => $('<div>').text(s).html();
+
+            $container.html(order.map((key) => {
+                const g = groups[key];
+                return '<div class="cx-work-group">'
+                     + '<div class="cx-work-group-head">' + esc(g.name)
+                     + '<span class="rx-count">' + g.count + '</span></div>'
+                     + '<div class="cx-work-group-cards">' + g.cards.join('') + '</div>'
+                     + '</div>';
+            }).join(''));
+            return;
+        }
 
         const html = commissions.map((commission) => {
             return this.renderTemplate(this.config.cardTemplate, commission);
