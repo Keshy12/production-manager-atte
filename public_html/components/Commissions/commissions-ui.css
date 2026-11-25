@@ -1,0 +1,189 @@
+/* Zlecenia produkcyjne — /commissions.
+
+   Baza wyglądu to receipts-ui.css (wczytywany przed tym plikiem, bez
+   zmian). Tutaj tylko to, co jest specyficzne dla tej strony — wszystko
+   pod .cx-page, żeby nic nie wyciekło na resztę aplikacji. */
+
+
+/* ---- Strona -------------------------------------------------------- */
+
+/* Karty zleceń mają inline min-width 360px / max-width 400px, więc strona
+   może być szersza niż domyślne 1480px tylko odrobinę — zostawiamy bazę. */
+.rx-page.cx-page { max-width: 1600px; }
+
+@media (max-width: 991.98px) {
+    .rx-page.cx-page { padding-left: .75rem; padding-right: .75rem; }
+}
+
+
+/* ---- Nagłówek i uwaga o zakresie ----------------------------------- */
+
+.cx-page .cx-head-links { display: flex; flex-wrap: wrap; gap: .4rem; }
+
+.cx-page .cx-scope-note {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    margin: 0 0 1rem;
+    padding: .5rem .8rem;
+    border: 1px solid var(--rx-line);
+    border-left: 3px solid var(--rx-accent);
+    border-radius: .4rem;
+    background: var(--rx-accent-soft);
+    color: var(--rx-ink-2);
+    font-size: .82rem;
+    line-height: 1.35;
+}
+.cx-page .cx-scope-note .bi { color: var(--rx-accent); flex-shrink: 0; }
+
+/* Host alertów JS (#ajaxResult): pusty nie zajmuje miejsca. */
+.cx-page .cx-ajax-result:empty { display: none; }
+.cx-page .cx-ajax-result { margin-bottom: .75rem; }
+
+
+/* ---- Kafelki statusu ----------------------------------------------- */
+
+.cx-page .cx-stat-group { margin-bottom: 1rem; }
+
+.cx-page .cx-stat-group-head {
+    display: flex;
+    align-items: baseline;
+    gap: .5rem;
+    margin: 0 0 .55rem;
+    padding: 0 .15rem .35rem;
+    border-bottom: 1px solid var(--rx-line);
+}
+.cx-page .cx-stat-group-label {
+    font-size: .68rem;
+    font-weight: 700;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    color: var(--rx-muted);
+}
+.cx-page .cx-stat-group-hint {
+    font-size: .74rem;
+    color: var(--rx-faint);
+}
+
+.cx-page .cx-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+}
+.cx-page .cx-stats .rx-stat { min-width: 0; flex: 1 1 0; }
+
+.cx-page .cx-stat-foot {
+    display: flex;
+    align-items: baseline;
+    gap: .35rem;
+    min-width: 0;
+    max-width: 100%;
+}
+.cx-page .cx-stat-foot .rx-stat-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cx-page .cx-stats.is-loading .rx-stat-value { opacity: .45; }
+.cx-page .rx-stat.is-zero .rx-stat-value { color: var(--rx-faint); }
+
+.cx-page .cx-stat--active    { --rx-tone: #007bff; --rx-tone-soft: #edf4ff; }
+.cx-page .cx-stat--completed { --rx-tone: #28a745; --rx-tone-soft: #eef8f1; }
+.cx-page .cx-stat--returned  { --rx-tone: #e0a800; --rx-tone-soft: #fff9e6; }
+.cx-page .cx-stat--cancelled { --rx-tone: #dc3545; --rx-tone-soft: #fff4f5; }
+
+/* Pasek koloru wyciszony; włączony kafelek dostaje pełny kolor. */
+.cx-page .cx-stats .rx-stat::before { opacity: .35; }
+.cx-page .cx-stats .rx-stat.is-active::before { opacity: 1; }
+
+/* Przełącznik wł./wył. w prawym górnym rogu kafelka. */
+.cx-page .cx-stats .rx-stat::after {
+    content: "";
+    position: absolute;
+    top: .8rem;
+    right: .7rem;
+    width: 1.7rem;
+    height: .95rem;
+    border-radius: 999px;
+    background-color: #d5dbe3;
+    background-image: radial-gradient(circle, #fff 0 .3rem, transparent .32rem);
+    background-size: .95rem .95rem;
+    background-repeat: no-repeat;
+    background-position: left center;
+    transition: background-color .15s ease, background-position .15s ease;
+}
+.cx-page .cx-stats .rx-stat.is-active::after {
+    background-color: var(--rx-tone);
+    background-position: right center;
+}
+
+@media (max-width: 991.98px) {
+    .cx-page .cx-stats .rx-stat { flex: 1 1 calc(50% - .25rem); }
+}
+
+
+/* ---- Pasek filtrów ------------------------------------------------- */
+
+/* Wybór urządzenia potrzebuje więcej miejsca niż zwykły picker;
+   laminat i wersja to krótkie wartości. */
+.cx-page .cx-tool--device { flex: 1 1 16rem; max-width: 22rem; }
+.cx-page .cx-tool--small  { flex: 0 1 8rem; }
+
+.cx-page .cx-group-toggle { min-height: 0; margin: 0 .25rem 0 0; white-space: nowrap; }
+.cx-page .cx-group-toggle .custom-control-label {
+    font-size: .8125rem;
+    color: var(--rx-muted);
+    cursor: pointer;
+    user-select: none;
+}
+.cx-page .cx-group-toggle .custom-control-input:checked ~ .custom-control-label { color: var(--rx-ink); }
+.cx-page .cx-group-toggle .custom-control-input:focus ~ .custom-control-label::before { box-shadow: var(--rx-ring); }
+
+/* Telefon: kontrolki na całą szerokość. */
+@media (max-width: 575.98px) {
+    .cx-page .cx-toolbar .rx-tool,
+    .cx-page .cx-toolbar .cx-tool--device,
+    .cx-page .cx-toolbar .cx-tool--small { flex: 1 1 100%; max-width: none; }
+    .cx-page .cx-toolbar .rx-toolbar-end { width: 100%; justify-content: space-between; }
+}
+
+
+/* ---- Linijka podsumowania ------------------------------------------ */
+
+.cx-page .cx-filterbar { flex-wrap: wrap; }
+.cx-page .cx-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .25rem .75rem;
+}
+.cx-page .cx-summary .rx-link-btn { font-size: .8rem; }
+
+
+/* ---- Panel i siatka kart ------------------------------------------- */
+
+.cx-page .cx-panel { position: relative; }
+
+/* Panel w trakcie wczytywania — przygaszona lista, jak w /purchase/documents
+   (.dx-panel.is-loading .dx-list). */
+.cx-page .cx-panel.is-loading #container { opacity: .45; pointer-events: none; }
+
+/* Karty mają inline min-width 360px / max-width 400px. Zostajemy przy
+   flex-wrap (kontener ma klasy d-flex flex-wrap justify-content-center),
+   a odstępy dajemy przez gap + padding panelu — bez grida, żeby ostatni
+   niepełny rząd wyśrodkował się, a nie przylegał do lewej. */
+.cx-page #container {
+    gap: 1rem;
+    padding: 1rem;
+    align-items: stretch;
+}
+.cx-page #container > * { margin: 0; }
+.cx-page #container:empty { padding: 0; }
+
+/* Wąski ekran: karta nie może być szersza niż panel. */
+@media (max-width: 439.98px) {
+    .cx-page #container { padding: .5rem; }
+    .cx-page #container > * { min-width: 0 !important; max-width: 100% !important; width: 100%; }
+}

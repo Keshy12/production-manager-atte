@@ -1,400 +1,593 @@
 /**
  * commissions-view-main.js
- * Main entry point for commissions view
- * Handles filter changes and delegates rendering to CommissionsRenderer
+ *
+ * Sterownik filtrów listy zleceń (/commissions).
+ *
+ * Odpowiada za:
+ *   • stan filtrów (kafelki statusów, segment typu urządzenia, magazyny,
+ *     zleceniobiorcy, priorytet, wyszukiwarka, zakres dat, grupowanie)
+ *   • pilnowanie, żeby ukryte inputy (#type, #state, #showCancelled)
+ *     trzymały się reszty filtrów — czytają je commissions-view-cancel.js
+ *     i commissions-view-edit.js
+ *   • zależne listy urządzeń (urządzenie → laminat → wersja)
+ *   • wywoływanie renderera (CommissionsRenderer)
+ *
+ * Renderowanie listy, paginacji, liczników i podsumowania jest w
+ * commissions-view-renderer.js.
  */
 
-// Global renderer instance
-let commissionsRenderer;
+// Globalna instancja renderera (commissions-view-edit.js używa
+// window.refreshCommissions(), które zamyka właśnie tę instancję).
+let commissionsRenderer = null;
 
-$(document).ready(function() {
-    // Initialize renderer
+// Aktualny typ urządzenia: 'all' | 'sku' | 'tht' | 'smd'.
+let commissionsDeviceType = 'all';
+
+// Timer zwłoki dla wyszukiwarki — żeby nie odpytywać serwera
+// po każdym naciśnięciu klawisza.
+let commissionsSearchTimer = null;
+
+$(document).ready(function () {
     commissionsRenderer = new CommissionsRenderer();
+    window.commissionsRenderer = commissionsRenderer;
 
-    // Initialize Bootstrap components
+    // Najpierw dopełnienie ukrytych inputów (#state musi być multiple),
+    // dopiero potem inicjalizacja pickerów.
+    ensureLegacyInputs();
     initializeBootstrapComponents();
-
-    // Attach filter event handlers
+    applyDefaultFilters();
     attachFilterHandlers();
-
-    // Initial render
     commissionsRenderer.render();
 });
 
+// =====================================================================
+// Bootstrap
+// =====================================================================
+
 /**
- * Initialize Bootstrap components (selectpicker, popovers, etc.)
+ * Inicjalizacja pickerów bootstrap-select.
+ * Elementy, które mają już swojego pickera (sibling .bootstrap-select),
+ * pomijamy — inicjalizacja drugi raz tworzyłaby drugi dropdown.
  */
 function initializeBootstrapComponents() {
-    // Initialize all selectpickers
-    $('.selectpicker').selectpicker();
+    if (typeof $.fn.selectpicker !== 'function') return;
 
-    // Initialize popovers
-    $('[data-toggle="popover"]').popover();
-
-    // Initialize cancelled option visibility
-    toggleCancelledStateOption($("#showCancelled").prop('checked'));
-}
-
-/**
- * Toggle cancelled state option visibility based on showCancelled checkbox
- */
-function toggleCancelledStateOption(showCancelled) {
-    const $cancelledOption = $("#state option[value='cancelled']");
-
-    if (showCancelled) {
-        $cancelledOption.prop('disabled', false).show();
-    } else {
-        // Deselect cancelled if it was selected
-        if ($cancelledOption.prop('selected')) {
-            $cancelledOption.prop('selected', false);
+    $('.selectpicker').each(function () {
+        const $t = $(this);
+        if ($t.next('.bootstrap-select').length > 0) return;
+        try {
+            $t.selectpicker();
+        } catch (err) {
+            // Brak bootstrap-select — zostawiamy natywny <select>.
         }
-        $cancelledOption.prop('disabled', true).hide();
-    }
-
-    $("#state").selectpicker('refresh');
-}
-
-/**
- * Attach event handlers for all filters
- */
-function attachFilterHandlers() {
-    // Device type change
-    $("#type").change(function() {
-        handleDeviceTypeChange(this.value);
-    });
-
-    // Device selection change
-    $("#list__device").change(function() {
-        handleDeviceSelectionChange();
-    });
-
-    // Laminate change (for SMD)
-    $("#list__laminate").change(function() {
-        handleLaminateChange();
-    });
-
-    // Clear device filter
-    $("#clearDevice").click(function() {
-        clearDeviceFilter();
-    });
-
-    // Clear magazine filter
-    $("#clearMagazine").click(function() {
-        clearMagazineFilter();
-    });
-
-    // Clear dates filter
-    $("#clearDates").click(function() {
-        clearDatesFilter();
-    });
-
-    // Transfer warehouses change
-    $("#transferFrom, #transferTo").change(function() {
-        commissionsRenderer.resetToFirstPage();
-        commissionsRenderer.render();
-    });
-
-    // Version change
-    $("#version").change(function() {
-        commissionsRenderer.resetToFirstPage();
-        commissionsRenderer.render();
-    });
-
-    // Show cancelled checkbox
-    $("#showCancelled").change(function() {
-        toggleCancelledStateOption(this.checked);
-        commissionsRenderer.resetToFirstPage();
-        commissionsRenderer.render();
-    });
-
-    // Group together checkbox
-    $("#groupTogether").change(function() {
-        commissionsRenderer.resetToFirstPage();
-        commissionsRenderer.render();
-    });
-
-    // User, State, Priority multi-selects
-    $("#user, #state, #priority").on('hide.bs.select', function() {
-        commissionsRenderer.resetToFirstPage();
-        commissionsRenderer.render();
-    });
-
-    // Transfer To change (filter users by warehouse)
-    $("#transferTo").change(function() {
-        const transferTo = this.value;
-        filterUsersByWarehouse(transferTo);
-    });
-
-    // Date range filters
-    $("#dateFrom, #dateTo").change(function() {
-        commissionsRenderer.resetToFirstPage();
-        commissionsRenderer.render();
     });
 }
 
 /**
- * Handle device type change (SKU, THT, SMD)
+ * Odświeżenie pickera — tylko dla elementów, które faktycznie są pickerami.
  */
-function handleDeviceTypeChange(deviceType) {
-    // Clear device selection
-    $("#list__device").empty();
+function refreshPicker($el) {
+    if (!$el || !$el.length) return;
+    if (typeof $.fn.selectpicker !== 'function') return;
 
-    // Clone options from hidden select
-    $('#list__' + deviceType + ' option').clone().appendTo('#list__device');
-
-    // Enable device select
-    $('#list__device').prop("disabled", false);
-
-    // Clear and disable version/laminate
-    $("#version, #laminate").empty();
-    $("#version, #laminate").prop('disabled', true);
-
-    // Show/hide laminate for SMD
-    if (deviceType === 'smd') {
-        $("#list__laminate").show();
-    } else {
-        $("#list__laminate").hide();
-    }
-
-    // Refresh selectpickers
-    $('.selectpicker').selectpicker('refresh');
-}
-
-/**
- * Handle device selection change
- */
-function handleDeviceSelectionChange() {
-    const deviceType = $("#type").val();
-
-    // Clear version and laminate
-    $("#version").empty();
-    $("#laminate").empty();
-
-    if (deviceType === 'smd') {
-        // SMD: Enable laminate, disable version
-        $("#laminate").prop('disabled', false);
-        $("#version").prop('disabled', true);
-
-        const possibleLaminates = $("#list__device option:selected").data("jsonlaminates");
-        generateLaminateSelect(possibleLaminates);
-
-    } else if (deviceType === 'tht') {
-        // THT: Enable version
-        $("#version").prop('disabled', false);
-
-        const possibleVersions = $("#list__device option:selected").data("jsonversions");
-        generateVersionSelect(possibleVersions);
-
-    } else {
-        // SKU: Set version to n/d and render
-        $("#version").selectpicker('destroy');
-        $("#version").html("<option value=\"n/d\" selected>n/d</option>");
-        $("#version").prop('disabled', false);
-
-        commissionsRenderer.resetToFirstPage();
-        commissionsRenderer.render();
-    }
-
-    $("#version, #laminate").selectpicker('refresh');
-}
-
-/**
- * Handle laminate change (for SMD)
- */
-function handleLaminateChange() {
-    const possibleVersions = $("#laminate option:selected").data("jsonversions");
-    generateVersionSelect(possibleVersions);
-    $("#version").prop('disabled', false);
-    $("#version").selectpicker('refresh');
-}
-
-/**
- * Generate version select options
- */
-function generateVersionSelect(possibleVersions) {
-    $("#version").empty();
-
-    if (!possibleVersions || Object.keys(possibleVersions).length === 0) {
-        return;
-    }
-
-    // Single version - auto-select and render
-    if (Object.keys(possibleVersions).length === 1) {
-        if (possibleVersions[0] == null) {
-            $("#version").selectpicker('destroy');
-            $("#version").html("<option value=\"n/d\" selected>n/d</option>");
-            $("#version").prop('disabled', false);
-            $("#version").selectpicker('refresh');
-
-            commissionsRenderer.resetToFirstPage();
-            commissionsRenderer.render();
-            return;
+    $el.each(function () {
+        const $t = $(this);
+        if (!$t.hasClass('selectpicker') && $t.next('.bootstrap-select').length === 0) return;
+        try {
+            $t.selectpicker('refresh');
+        } catch (err) {
+            // Picker nie jest zainicjalizowany — ignorujemy.
         }
+    });
+}
 
-        let version_id = Object.keys(possibleVersions)[0];
-        let version = possibleVersions[version_id][0];
-        let option = "<option value='" + version + "' selected>" + version + "</option>";
-        $("#version").append(option);
-        $("#version").selectpicker('destroy');
+// =====================================================================
+// Ukryte inputy (legacy) — muszą istnieć i być spójne z filtrami
+// =====================================================================
 
-        commissionsRenderer.resetToFirstPage();
-        commissionsRenderer.render();
+/**
+ * Dopełnienie ukrytych inputów, których czytają inne pliki:
+ *   #type          — ukryty select: ''|sku|tht|smd
+ *   #state         — ukryty select multiple: active|completed|returned|cancelled
+ *   #showCancelled — ukryty checkbox
+ */
+function ensureLegacyInputs() {
+    const $type = $('#type');
+    if ($type.length && $type.find('option[value=""]').length === 0) {
+        $type.prepend($('<option>', { value: '', text: '' }));
+    }
 
-    } else {
-        // Multiple versions - let user select
-        for (let version_id in possibleVersions) {
-            let version = possibleVersions[version_id][0];
-            let option = "<option value='" + version + "'>" + version + "</option>";
-            $("#version").append(option);
+    const $state = $('#state');
+    if ($state.length) {
+        if (!$state.prop('multiple')) {
+            $state.prop('multiple', true);
         }
+        COMMISSIONS_STATES.forEach(function (state) {
+            if ($state.find('option[value="' + state + '"]').length === 0) {
+                $state.append($('<option>', { value: state, text: state }));
+            }
+        });
     }
+}
 
-    $("#version").selectpicker('refresh');
+function setHiddenType(value) {
+    const $type = $('#type');
+    if (!$type.length) return;
+    $type.val(value);
+    if ($type.val() === null) $type.val('');
+    refreshPicker($type);
 }
 
 /**
- * Generate laminate select options (for SMD)
+ * Aktualny zestaw statusów (źródło prawdy: ukryty #state).
  */
-function generateLaminateSelect(possibleLaminates) {
-    if (!possibleLaminates || Object.keys(possibleLaminates).length === 0) {
-        return;
-    }
-
-    // Single laminate - auto-select
-    if (Object.keys(possibleLaminates).length === 1) {
-        let laminate_id = Object.keys(possibleLaminates)[0];
-        let laminate_name = possibleLaminates[laminate_id][0];
-        let versions = JSON.stringify(possibleLaminates[laminate_id]['versions']);
-        let option = "<option value='" + laminate_id + "' data-jsonversions='" + versions + "' selected>" + laminate_name + "</option>";
-        $("#laminate").append(option);
-        $("#laminate").selectpicker('destroy');
-        $("#version").prop('disabled', false);
-
-        generateVersionSelect(possibleLaminates[laminate_id]['versions']);
-
-    } else {
-        // Multiple laminates - let user select
-        for (let laminate_id in possibleLaminates) {
-            let laminate_name = possibleLaminates[laminate_id][0];
-            let versions = JSON.stringify(possibleLaminates[laminate_id]['versions']);
-            let option = "<option value='" + laminate_id + "' data-jsonversions='" + versions + "'>" + laminate_name + "</option>";
-            $("#laminate").append(option);
-        }
-    }
-
-    $("#laminate").selectpicker('refresh');
+function getStates() {
+    const raw = $('#state').val();
+    const list = Array.isArray(raw) ? raw : (raw ? [raw] : []);
+    const strings = list.map(String);
+    return COMMISSIONS_STATES.filter(function (state) {
+        return strings.indexOf(state) !== -1;
+    });
 }
 
 /**
- * Clear device filter
+ * Ustawienie zestawu statusów + synchronizacja #showCancelled
+ * (zaznaczone ⇔ w zestawie jest 'cancelled') + odświeżenie kafelków.
  */
-function clearDeviceFilter() {
-    commissionsRenderer.resetToFirstPage();
+function setStates(states) {
+    const $state = $('#state');
+    if ($state.length) {
+        $state.val(states);
+        refreshPicker($state);
+    }
 
-    $("#list__laminate").hide();
-    $('#type').val('');
-    $("#list__device, #version, #laminate").empty();
-    $("#list__device, #version, #laminate").prop('disabled', true);
-    $("#type, #list__device, #version, #laminate").selectpicker('refresh');
-
-    commissionsRenderer.render();
+    $('#showCancelled').prop('checked', states.indexOf('cancelled') !== -1);
+    syncTiles(states);
 }
 
+// =====================================================================
+// Filtry — odczyt / domyślne ustawienia
+// =====================================================================
+
 /**
- * Clear magazine filter
+ * Domyślny stan filtrów: tylko status „aktywne" i brak ograniczenia
+ * dat (wszystkie daty) — okno 90 dni ukrywałoby starsze aktywne zlecenia.
  */
-function clearMagazineFilter() {
-    commissionsRenderer.resetToFirstPage();
+function applyDefaultFilters() {
+    setStates(['active']);
 
-    $('#transferFrom, #transferTo').val('');
-    $('#transferFrom, #transferTo').selectpicker('refresh');
+    setDeviceType('all');
 
+    $('#transferFrom').val('');
+    $('#transferTo').val('');
+    $('#user').val([]);
+    $('#priority').val([]);
+    $('#search').val('');
+    $('#dateFrom').val('');
+    $('#dateTo').val('');
+    $('#groupTogether').prop('checked', false);
+
+    refreshPicker($('#transferFrom, #transferTo, #user, #priority'));
     filterUsersByWarehouse('');
 
-    commissionsRenderer.render();
+    syncFilterUi();
 }
 
 /**
- * Clear dates filter
+ * Czy filtry są w stanie domyślnym? (od tego zależy widoczność
+ * przycisku „Wyczyść filtry")
  */
-function clearDatesFilter() {
-    commissionsRenderer.resetToFirstPage();
-
-    $('#dateFrom, #dateTo').val('');
-
-    commissionsRenderer.render();
+function isDefaultState() {
+    const states = getStates();
+    if (states.length !== 1 || states[0] !== 'active') return false;
+    if (commissionsDeviceType !== 'all') return false;
+    if (String($('#transferFrom').val() || '') !== '') return false;
+    if (String($('#transferTo').val() || '') !== '') return false;
+    if (($('#user').val() || []).length > 0) return false;
+    if (($('#priority').val() || []).length > 0) return false;
+    if (String($('#search').val() || '').trim() !== '') return false;
+    // Domyślnie: wszystkie daty (brak ograniczenia).
+    if (String($('#dateFrom').val() || '') !== '') return false;
+    if (String($('#dateTo').val() || '') !== '') return false;
+    if ($('#groupTogether').prop('checked')) return false;
+    return true;
 }
 
 /**
- * Filter users by warehouse
+ * Odświeżenie wizualnego stanu filtrów (kafelki, segmenty, przycisk
+ * czyszczenia). Wywoływane po każdej zmianie filtra.
  */
-function filterUsersByWarehouse(warehouseId) {
-    $("#user option").each(function() {
-        const userWarehouseId = $(this).attr("data-submag-id");
-        const shouldDisable = warehouseId !== '' && userWarehouseId !== warehouseId;
+function syncFilterUi() {
+    const states = getStates();
+    syncTiles(states);
 
-        $(this).prop("disabled", shouldDisable);
-
-        // Deselect disabled options
-        if (shouldDisable) {
-            $(this).prop("selected", false);
-        }
+    $('#typeSeg [data-type]').each(function () {
+        const on = $(this).attr('data-type') === commissionsDeviceType;
+        $(this).toggleClass('is-active', on).attr('aria-pressed', on ? 'true' : 'false');
     });
 
-    $("#user").selectpicker('refresh');
+    const from = String($('#dateFrom').val() || '');
+    const to = String($('#dateTo').val() || '');
+    const range = activeRange(from, to);
+
+    $('#rangeSeg [data-range]').each(function () {
+        const on = $(this).attr('data-range') === range;
+        $(this).toggleClass('is-active', on).attr('aria-pressed', on ? 'true' : 'false');
+    });
+
+    $('#dateRange').toggleClass('is-active', from !== '' || to !== '');
+    $('#clearFilters').toggleClass('d-none', isDefaultState());
 }
 
 /**
- * Show success message
+ * Kafelek jest włączony ⇔ jego status jest w zestawie statusów.
  */
-function showSuccessMessage(message) {
-    const alertHtml = `
-        <div class="alert alert-success alert-dismissible fade show" role="alert">
-            ${message}
-            <button type="button" class="close" data-dismiss="alert">
-                <span aria-hidden="true">&times;</span>
-            </button>
-        </div>
-    `;
-
-    $("#ajaxResult").append(alertHtml);
-
-    setTimeout(function() {
-        $(".alert-success").alert('close');
-    }, 3000);
+function syncTiles(states) {
+    $('.rx-stat[data-stat]').each(function () {
+        const key = $(this).attr('data-stat');
+        const on = states.indexOf(key) !== -1;
+        $(this).toggleClass('is-active', on).attr('aria-pressed', on ? 'true' : 'false');
+    });
 }
 
 /**
- * Show error message
+ * Przełączenie kafelka statusu. Jeden kafelek nie może być jedynym
+ * włączonym — pusty filtr oznaczałby „wszystkie statusy", co kłóci się
+ * z domyślnym widokiem (tylko aktywne). Wyłączenie ostatniego włączonego
+ * kafelka jest więc ignorowane.
  */
-function showErrorMessage(message) {
-    const alertHtml = `
-        <div class="alert alert-danger alert-dismissible fade show" role="alert">
-            ${message}
-            <button type="button" class="close" data-dismiss="alert">
-                <span aria-hidden="true">&times;</span>
-            </button>
-        </div>
-    `;
+function toggleState(state) {
+    const states = getStates();
+    const index = states.indexOf(state);
 
-    $("#ajaxResult").append(alertHtml);
+    if (index !== -1) {
+        if (states.length <= 1) return;
+        states.splice(index, 1);
+    } else {
+        states.push(state);
+    }
 
-    setTimeout(function() {
-        $(".alert-danger").alert('close');
-    }, 5000);
+    setStates(states);
+    filtersChanged();
 }
 
 /**
- * Refresh commissions view
- * Can be called from external scripts
+ * Zmiana filtra → od nowa strona 1 + odświeżenie listy.
  */
-function refreshCommissions() {
+function filtersChanged() {
+    syncFilterUi();
     if (commissionsRenderer) {
+        commissionsRenderer.resetToFirstPage();
         commissionsRenderer.render();
     }
 }
 
-// Export functions for use in other scripts
-window.refreshCommissions = refreshCommissions;
-window.showSuccessMessage = showSuccessMessage;
-window.showErrorMessage = showErrorMessage;
+// =====================================================================
+// Urządzenie / laminat / wersja
+// =====================================================================
+
+/**
+ * Segment typu urządzenia. 'all' = bez filtra typu.
+ * Wybór typu wypełnia #list__device z ukrytej listy źródłowej
+ * (#list__sku / #list__tht / #list__smd).
+ */
+function setDeviceType(type) {
+    const t = (type === 'sku' || type === 'tht' || type === 'smd') ? type : 'all';
+    commissionsDeviceType = t;
+
+    setHiddenType(t === 'all' ? '' : t);
+
+    const $device = $('#list__device');
+    $device.empty();
+
+    if (t === 'all') {
+        $device.prop('disabled', true);
+    } else {
+        $('#list__' + t + ' option').each(function () {
+            const $option = $(this).clone();
+            $option.removeAttr('selected').prop('selected', false);
+            $device.append($option);
+        });
+        $device.prop('disabled', false);
+    }
+
+    // Laminat i wersja zależą od wybranego urządzenia — czyścimy je.
+    $('#laminate').empty().prop('disabled', true);
+    $('#version').empty().prop('disabled', true);
+
+    setDeviceFilterCellsVisible(t);
+
+    refreshPicker($('#list__device, #laminate, #version'));
+}
+
+/**
+ * Widoczność komórek filtra urządzenia.
+ *
+ * Laminat ma sens tylko dla SMD, wersja tylko dla THT i SKU (w SKU wersja
+ * to „n/d" i trafia do zapytania jako wersja NULL — patrz setVersionSingle).
+ * Typ „all" oznacza brak wyboru urządzenia, więc chowa obie komórki.
+ *
+ * Uwaga: samo ukrycie komórki nie usuwa wartości z #laminate / #version —
+ * payload nadal je wysyła, więc filtr BOM-u działa tak samo.
+ */
+function setDeviceFilterCellsVisible(type) {
+    const $laminateCell = $('#laminateCell');
+    const $versionCell = $('#versionCell');
+
+    if ($laminateCell.length) {
+        $laminateCell.toggle(type === 'smd');
+    }
+    if ($versionCell.length) {
+        $versionCell.toggle(type === 'tht' || type === 'sku');
+    }
+}
+
+/**
+ * Wybór urządzenia → laminat (SMD) albo wersja (THT/SKU).
+ */
+function handleDeviceSelectionChange() {
+    const type = commissionsDeviceType;
+
+    $('#laminate').empty();
+    $('#version').empty();
+
+    if (type === 'smd') {
+        $('#laminate').prop('disabled', false);
+        $('#version').prop('disabled', true);
+        generateLaminateSelect($('#list__device option:selected').data('jsonlaminates'));
+    } else if (type === 'tht') {
+        $('#laminate').prop('disabled', true);
+        $('#version').prop('disabled', false);
+        generateVersionSelect($('#list__device option:selected').data('jsonversions'));
+    } else if (type === 'sku') {
+        // SKU nie ma wersji — jedyne sensowne ustawienie to „n/d".
+        $('#laminate').prop('disabled', true);
+        $('#version').prop('disabled', false);
+        setVersionSingle('n/d', 'n/d');
+    }
+
+    refreshPicker($('#laminate, #version'));
+}
+
+/**
+ * Wybór laminatu (SMD) → lista wersji tego laminatu.
+ */
+function handleLaminateChange() {
+    generateVersionSelect($('#laminate option:selected').data('jsonversions'));
+}
+
+/**
+ * Wersje z payloadu BOM-u. Format zależy od źródła:
+ *   { "0": "v1.0" }        — lista wersji (JSON_FORCE_OBJECT)
+ *   { "12": ["v1.0"] }     — mapa id → [nazwa]
+ * Wartość null oznacza wersję „n/d".
+ */
+function versionEntries(possibleVersions) {
+    const entries = [];
+    if (!possibleVersions) return entries;
+
+    if (Array.isArray(possibleVersions)) {
+        possibleVersions.forEach(function (v) { entries.push(v); });
+        return entries;
+    }
+
+    Object.keys(possibleVersions).forEach(function (key) {
+        entries.push(possibleVersions[key]);
+    });
+    return entries;
+}
+
+function versionLabel(value) {
+    if (value === null || value === undefined) return 'n/d';
+    if (Array.isArray(value)) {
+        const first = value[0];
+        return (first === null || first === undefined) ? 'n/d' : String(first);
+    }
+    return String(value);
+}
+
+function versionValue(value) {
+    return versionLabel(value);
+}
+
+/**
+ * Wypełnienie listy wersji. Przy jednej możliwej wersji wybieramy ją
+ * automatycznie (tak jak dotychczas).
+ */
+function generateVersionSelect(possibleVersions) {
+    const $version = $('#version');
+    $version.empty();
+
+    const entries = versionEntries(possibleVersions);
+    if (entries.length === 0) return;
+
+    if (entries.length === 1) {
+        setVersionSingle(versionValue(entries[0]), versionLabel(entries[0]));
+        return;
+    }
+
+    entries.forEach(function (entry) {
+        $version.append($('<option>', {
+            value: versionValue(entry),
+            text: versionLabel(entry)
+        }));
+    });
+}
+
+/**
+ * Pojedyncza opcja wersji (zaznaczona).
+ */
+function setVersionSingle(value, label) {
+    const $version = $('#version');
+    $version.empty();
+    $version.append($('<option>', { value: value, text: label }).prop('selected', true));
+}
+
+/**
+ * Wypełnienie listy laminatów (SMD). Przy jednym możliwym laminacie
+ * wybieramy go automatycznie i od razu wypełniamy wersje.
+ */
+function generateLaminateSelect(possibleLaminates) {
+    const $laminate = $('#laminate');
+    $laminate.empty();
+
+    if (!possibleLaminates) return;
+
+    const keys = Object.keys(possibleLaminates);
+    if (keys.length === 0) return;
+
+    keys.forEach(function (laminateId) {
+        const entry = possibleLaminates[laminateId];
+        const name = Array.isArray(entry) ? entry[0] : entry;
+        const versions = (entry && entry.versions) ? entry.versions : {};
+
+        $laminate.append($('<option>', {
+            value: laminateId,
+            text: name,
+            'data-jsonversions': JSON.stringify(versions)
+        }));
+    });
+
+    if (keys.length === 1) {
+        $('#laminate option').prop('selected', true);
+        generateVersionSelect($('#laminate option:selected').data('jsonversions'));
+    }
+}
+
+/**
+ * Użytkownicy z innego magazynu niż „Zlecenie do" są niedostępni.
+ */
+function filterUsersByWarehouse(warehouseId) {
+    const id = (warehouseId === null || warehouseId === undefined) ? '' : String(warehouseId);
+
+    $('#user option').each(function () {
+        const userWarehouseId = String($(this).attr('data-submag-id'));
+        const shouldDisable = id !== '' && userWarehouseId !== id;
+
+        $(this).prop('disabled', shouldDisable);
+        if (shouldDisable) {
+            $(this).prop('selected', false);
+        }
+    });
+
+    refreshPicker($('#user'));
+}
+
+// =====================================================================
+// Zdarzenia
+// =====================================================================
+
+function attachFilterHandlers() {
+    // --- Kafelki statusów = filtr statusów -------------------------------
+    $(document).on('click', '.rx-stat[data-stat]', function (e) {
+        e.preventDefault();
+        toggleState($(this).attr('data-stat'));
+    });
+
+    // --- Segment typu urządzenia ----------------------------------------
+    $('#typeSeg').on('click', '[data-type]', function () {
+        const type = $(this).attr('data-type');
+        if (type === commissionsDeviceType) return;
+        setDeviceType(type);
+        filtersChanged();
+    });
+
+    // --- Zależne listy ---------------------------------------------------
+    $('#list__device').on('change', function () {
+        handleDeviceSelectionChange();
+        filtersChanged();
+    });
+
+    $('#laminate').on('change', function () {
+        handleLaminateChange();
+        filtersChanged();
+    });
+
+    $('#version').on('change', function () {
+        filtersChanged();
+    });
+
+    // --- Magazyny --------------------------------------------------------
+    $('#transferFrom').on('change', function () {
+        filtersChanged();
+    });
+
+    $('#transferTo').on('change', function () {
+        filterUsersByWarehouse($(this).val());
+        filtersChanged();
+    });
+
+    // --- Zleceniobiorcy i priorytet -------------------------------------
+    $('#user, #priority').on('change', function () {
+        filtersChanged();
+    });
+
+    // --- Grupowanie ------------------------------------------------------
+    $('#groupTogether').on('change', function () {
+        filtersChanged();
+    });
+
+    // --- Wyszukiwarka (z krótką zwłoką) ----------------------------------
+    $('#search').attr('placeholder', 'Urządzenie lub nr zlecenia');
+
+    $('#search').on('input', function () {
+        clearTimeout(commissionsSearchTimer);
+        commissionsSearchTimer = setTimeout(function () {
+            filtersChanged();
+        }, 300);
+    });
+
+    $('#search').on('keydown', function (e) {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            clearTimeout(commissionsSearchTimer);
+            filtersChanged();
+        }
+    });
+
+    // --- Zakres dat ------------------------------------------------------
+    $('#dateFrom, #dateTo').on('change', function () {
+        filtersChanged();
+    });
+
+    // Presety z #rangeSeg — dokładnie jak w documents-view.js: klik na
+    // aktywny preset albo „Wszystkie daty" czyści oba wejścia.
+    $('#rangeSeg').on('click', '[data-range]', function () {
+        const range = $(this).attr('data-range');
+        const days = parseInt(range, 10);
+
+        if (range === 'all' || isNaN(days) || $(this).hasClass('is-active')) {
+            $('#dateFrom').val('');
+        } else {
+            $('#dateFrom').val(daysAgo(days));
+        }
+        $('#dateTo').val('');
+
+        filtersChanged();
+    });
+
+    // --- Wyczyść filtry / odświeżenie -----------------------------------
+    $('#clearFilters').on('click', function () {
+        applyDefaultFilters();
+        filtersChanged();
+    });
+
+    // Przycisk w stanie pustym (i w pasku wyników) — ten sam reset.
+    // Pomijamy #clearFilters, żeby nie odpalić resetu dwa razy.
+    $(document).on('click', '.js-clear-filters', function () {
+        if ($(this).is('#clearFilters')) return;
+        applyDefaultFilters();
+        filtersChanged();
+    });
+
+    $(document).on('click', '.js-commissions-retry', function () {
+        filtersChanged();
+    });
+
+    $('#refreshCommissions').on('click', function () {
+        syncFilterUi();
+        if (commissionsRenderer) {
+            commissionsRenderer.render();
+        }
+    });
+}

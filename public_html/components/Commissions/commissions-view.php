@@ -1,4 +1,19 @@
 <?php
+/**
+ * Zlecenia produkcyjne — /commissions.
+ *
+ * Wygląd: ten sam język co /purchase/documents. receipts-ui.css to baza
+ * (tylko do odczytu), commissions-ui.css dokłada to, co jest tylko tutaj
+ * (grupa kafelków statusu, siatka kart, uwaga o zakresie widoczności).
+ *
+ * Ten plik renderuje szkielet: nagłówek, kafelki statusu, pasek filtrów,
+ * linijkę podsumowania i pusty panel. Karty zleceń wstawia JS z szablonu
+ * commissions-card-template.php do #container.
+ *
+ * Domyślnie lista pokazuje tylko zlecenia AKTYWNE, a zakres dat to
+ * „Wszystkie daty" (bez okna czasowego). Zakres widoczności dla
+ * użytkownika niebędącego adminem ustala backend (get-commissions.php).
+ */
 use Atte\DB\MsaDB;
 use Atte\Utils\ComponentRenderer\SelectRenderer;
 use Atte\Utils\ComponentRenderer\PaginationRenderer;
@@ -28,8 +43,11 @@ $users_name = $MsaDB -> readIdName('user', 'user_id', 'name');
 $users_surname = $MsaDB -> readIdName('user', 'user_id', 'surname');
 $users_submag = $MsaDB -> readIdName('user', 'user_id', 'sub_magazine_id');
 $currentUser = isset($_SESSION['user_id']) ? $_SESSION['user_id'] : "";
+$isAdmin = isset($_SESSION['isAdmin']) && $_SESSION['isAdmin'] === true;
 
 $submagazine_list = $MsaDB -> readIdName("magazine__list", "sub_magazine_id", "sub_magazine_name", "ORDER BY type_id ASC");
+
+$baseUrl = 'http://' . BASEURL;
 
 $currentPage = 1;
 $totalItems = 0;
@@ -48,10 +66,10 @@ $paginationRenderer = new PaginationRenderer($currentPage, $totalItems, $itemsPe
 
 ?>
 
-<div class="d-flex justify-content-center">
-    <div id="ajaxResult" class="my-4 position-fixed" style="z-index: 100; max-width: 75%;"></div>
-</div>
+<link rel="stylesheet" href="<?= asset('public_html/components/purchases/receipts/receipts-ui.css') ?>">
+<link rel="stylesheet" href="<?= asset('public_html/components/Commissions/commissions-ui.css') ?>">
 
+<!-- Źródła danych dla wyboru urządzenia (czyta je JS) -->
 <select id="list__sku" hidden>
     <?= $selectRenderer -> renderSKUBomSelect() ?>
 </select>
@@ -62,198 +80,203 @@ $paginationRenderer = new PaginationRenderer($currentPage, $totalItems, $itemsPe
     <?= $selectRenderer -> renderSMDBomSelect() ?>
 </select>
 
-<div class="container-fluid">
-    <div class="row justify-content-center">
-        <div class="col-xl-10 col-lg-11 col-12">
+<div class="rx-page cx-page" id="commissionsView">
 
-            <div class="card mt-4 mb-3">
-                <div class="card-header alert-primary" style="cursor: pointer;" data-toggle="collapse" data-target="#filterCollapse">
-                    <div class="d-flex justify-content-between align-items-center">
-                        <h6 class="mb-0"><i class="bi bi-funnel"></i> Filtry</h6>
-                        <i class="bi bi-chevron-down"></i>
-                    </div>
-                </div>
-                <div id="filterCollapse" class="collapse alert-info">
-                    <div class="card-body p-3">
+    <!-- ===== Nagłówek strony ===== -->
+    <header class="rx-head">
+        <div class="rx-head-main">
+            <div class="rx-eyebrow"><i class="bi bi-clipboard-check"></i> Zlecenia produkcyjne</div>
+            <h1 class="rx-title">Zlecenia</h1>
+            <p class="rx-lead">
+                Zlecenia produkcyjne SKU, THT i SMD — domyślnie tylko aktywne.
+            </p>
+        </div>
+        <div class="cx-head-links">
+            <a class="btn btn-sm rx-btn-quiet" href="<?= htmlspecialchars($baseUrl . '/production/tht', ENT_QUOTES) ?>">
+                <i class="bi bi-cpu"></i> Produkcja THT
+            </a>
+            <a class="btn btn-sm rx-btn-quiet" href="<?= htmlspecialchars($baseUrl . '/production/smd', ENT_QUOTES) ?>">
+                <i class="bi bi-motherboard"></i> Produkcja SMD
+            </a>
+            <a class="btn btn-sm rx-btn-quiet" href="<?= htmlspecialchars($baseUrl . '/transfer', ENT_QUOTES) ?>">
+                <i class="bi bi-arrow-left-right"></i> Transfer
+            </a>
+        </div>
+    </header>
 
-                        <div class="form-row mb-2">
-                            <div class="col-md-5 col-12 mb-2">
-                                <label class="small mb-1"><strong>Zlecenie z:</strong></label>
-                                <select id="transferFrom" data-title="Wybierz magazyn" class="selectpicker form-control form-control-sm" data-width="100%">
-                                    <?= $selectRenderer -> renderArraySelect($submagazine_list) ?>
-                                </select>
-                            </div>
-                            <div class="col-md-5 col-12 mb-2">
-                                <label class="small mb-1"><strong>Zlecenie do:</strong></label>
-                                <select id="transferTo" data-title="Wybierz magazyn" class="selectpicker form-control form-control-sm" data-width="100%">
-                                    <?= $selectRenderer -> renderArraySelect($submagazine_list) ?>
-                                </select>
-                            </div>
-                            <div class="col-md-2 col-12 d-flex align-items-end">
-                                <button type="button" id="clearMagazine" class="btn btn-danger btn-sm btn-block mb-2">
-                                    Wyczyść
-                                </button>
-                            </div>
-                        </div>
+    <?php if (!$isAdmin): ?>
+        <div class="cx-scope-note" role="note">
+            <i class="bi bi-person-check" aria-hidden="true"></i>
+            <span>Widzisz tylko zlecenia utworzone przez siebie lub zlecone dla Ciebie.</span>
+        </div>
+    <?php endif; ?>
 
-                        <hr class="my-2">
+    <!-- Alerty: #ajaxResult pisze JS stron, #alertContainer — globalne setAlert() -->
+    <div id="ajaxResult" class="cx-ajax-result" aria-live="polite"></div>
+    <div id="alertContainer" class="rx-alerts"></div>
 
-                        <div class="form-row mb-2">
-                            <div class="col-md-2 col-6 mb-2">
-                                <label class="small mb-1"><strong>Typ:</strong></label>
-                                <select id="type" data-title="Typ" class="selectpicker form-control form-control-sm" data-width="100%">
-                                    <option value="sku">SKU</option>
-                                    <option value="tht">THT</option>
-                                    <option value="smd">SMD</option>
-                                </select>
-                            </div>
-                            <div class="col-md-4 col-12 mb-2">
-                                <label class="small mb-1"><strong>Urządzenie:</strong></label>
-                                <select id="list__device" data-title="Wybierz urządzenie" data-live-search="true"
-                                        class="selectpicker form-control form-control-sm" data-width="100%" disabled></select>
-                            </div>
-                            <div id="list__laminate" class="col-md-2 col-6 mb-2" style="display: none;">
-                                <label class="small mb-1"><strong>Laminat:</strong></label>
-                                <select id="laminate" data-title="Lam" class="selectpicker form-control form-control-sm" data-width="100%" disabled></select>
-                            </div>
-                            <div class="col-md-2 col-6 mb-2">
-                                <label class="small mb-1"><strong>Wersja:</strong></label>
-                                <select id="version" data-title="Ver" class="selectpicker form-control form-control-sm" data-width="100%" disabled></select>
-                            </div>
-                            <div class="col-md-2 col-12 d-flex align-items-end">
-                                <button type="button" id="clearDevice" class="btn btn-danger btn-sm btn-block mb-2">
-                                    Wyczyść
-                                </button>
-                            </div>
-                        </div>
+    <!-- ===== Liczniki = skróty do filtra statusu =====
+         Wartości wypełnia JS. Każdy kafelek to niezależny przełącznik. -->
+    <div class="cx-stat-group">
+        <div class="cx-stat-group-head">
+            <span class="cx-stat-group-label">Status</span>
+            <span class="cx-stat-group-hint">włącz, aby filtrować</span>
+        </div>
 
-                        <hr class="my-2">
-
-                        <div class="form-row mb-2">
-                            <div class="col-md-4 col-12 mb-2">
-                                <label class="small mb-1"><strong>Zlecono dla:</strong></label>
-                                <select class="selectpicker form-control form-control-sm" id="user" title="Wybierz użytkowników" multiple
-                                        data-selected-text-format="count > 2" data-actions-box="true"
-                                        data-hide-disabled="true" data-width="100%">
-                                    <?php foreach($users_name as $id => $name) {
-                                        $surname = $users_surname[$id];
-                                        $submag = $users_submag[$id];
-                                        echo "<option data-submag-id=\"$submag\" value=\"$id\">".$name." ".$surname."</option>";
-                                    }  ?>
-                                </select>
-                            </div>
-                            <div class="col-md-4 col-12 mb-2">
-                                <label class="small mb-1"><strong>Status:</strong></label>
-                                <select class="selectpicker form-control form-control-sm" id="state" title="Wybierz status"
-                                        data-selected-text-format="count > 1" multiple data-width="100%">
-                                    <?= $selectRenderer -> renderArraySelect($list__state) ?>
-                                </select>
-                            </div>
-                            <div class="col-md-4 col-12 mb-2">
-                                <label class="small mb-1"><strong>Priorytet:</strong></label>
-                                <select class="selectpicker form-control form-control-sm" id="priority" title="Wybierz priorytet"
-                                        data-selected-text-format="count > 1" multiple data-width="100%">
-                                    <?= $selectRenderer -> renderArraySelect($list__priority) ?>
-                                </select>
-                            </div>
-                        </div>
-
-                        <hr class="my-2">
-
-                        <div class="form-row mb-2">
-                            <div class="col-md-4 col-12 mb-2">
-                                <label class="small mb-1"><strong>Data od:</strong></label>
-                                <input type="date" class="form-control form-control-sm" id="dateFrom">
-                            </div>
-                            <div class="col-md-4 col-12 mb-2">
-                                <label class="small mb-1"><strong>Data do:</strong></label>
-                                <input type="date" class="form-control form-control-sm" id="dateTo">
-                            </div>
-                            <div class="col-md-4 col-12 d-flex align-items-end">
-                                <button type="button" id="clearDates" class="btn btn-danger btn-sm btn-block mb-2">
-                                    Wyczyść daty
-                                </button>
-                            </div>
-                        </div>
-
-                        <hr class="my-2">
-
-                        <div class="form-row">
-                            <div class="col-md-6 col-12 mb-2 mb-md-0">
-                                <div class="custom-control custom-checkbox">
-                                    <input type="checkbox" class="custom-control-input" id="showCancelled">
-                                    <label class="custom-control-label" for="showCancelled">
-                                        Pokaż anulowane
-                                    </label>
-                                </div>
-                            </div>
-                            <div class="col-md-6 col-12">
-                                <div class="custom-control custom-checkbox">
-                                    <input type="checkbox" class="custom-control-input" id="groupTogether">
-                                    <label class="custom-control-label" for="groupTogether">
-                                        Grupuj identyczne
-                                    </label>
-                                </div>
-                            </div>
-                        </div>
-
-                    </div>
-                </div>
-            </div>
-
-            <div class="card mb-3" id="statsBar" style="display: none;">
-                <div class="card-body p-3">
-                    <div class="row text-center">
-                        <div class="col-6 col-md-3 mb-2 mb-md-0">
-                            <div class="d-flex flex-column align-items-center">
-                                <h4 class="text-primary mb-1" id="statTotal">0</h4>
-                                <small class="text-muted">Wszystkich</small>
-                            </div>
-                        </div>
-                        <div class="col-6 col-md-3 mb-2 mb-md-0">
-                            <div class="d-flex flex-column align-items-center">
-                                <h4 class="text-success mb-1" id="statActive">0</h4>
-                                <small class="text-muted">Aktywnych</small>
-                            </div>
-                        </div>
-                        <div class="col-6 col-md-3">
-                            <div class="d-flex flex-column align-items-center">
-                                <h4 class="text-info mb-1" id="statCompleted">0</h4>
-                                <small class="text-muted">Ukończonych</small>
-                            </div>
-                        </div>
-                        <div class="col-6 col-md-3">
-                            <div class="d-flex flex-column align-items-center">
-                                <h4 class="text-warning mb-1" id="statReturned">0</h4>
-                                <small class="text-muted">Zwróconych</small>
-                            </div>
-                        </div>
-                    </div>
-                    <div id="statsGrouped" class="row text-center mt-2 pt-2 border-top" style="display: none;">
-                        <div class="col-12">
-                            <div class="d-flex flex-column align-items-center">
-                                <h5 class="text-secondary mb-1" id="statGrouped">0</h5>
-                                <small class="text-muted">Zgrupowanych zleceń</small>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div id="paginationTop"></div>
-
-            <div class="d-flex justify-content-center mb-3">
-                <div style="display: none;" id="transferSpinner" class="spinner-border text-primary" role="status">
-                    <span class="sr-only">Ładowanie...</span>
-                </div>
-            </div>
-
-            <div class="d-flex flex-wrap justify-content-center" id="container"></div>
-
-            <div id="paginationBottom" class="mt-3"></div>
-
+        <div class="rx-stats cx-stats" role="group" aria-label="Zlecenia według statusu">
+            <button type="button" class="rx-stat cx-stat--active" data-stat="active" aria-pressed="false"
+                    title="Aktywne — zlecenia w trakcie realizacji">
+                <span class="rx-stat-value" data-stat-value>–</span>
+                <span class="cx-stat-foot"><span class="rx-stat-label">Aktywne</span></span>
+            </button>
+            <button type="button" class="rx-stat cx-stat--completed" data-stat="completed" aria-pressed="false"
+                    title="Ukończone — zlecenia zrealizowane w całości">
+                <span class="rx-stat-value" data-stat-value>–</span>
+                <span class="cx-stat-foot"><span class="rx-stat-label">Ukończone</span></span>
+            </button>
+            <button type="button" class="rx-stat cx-stat--returned" data-stat="returned" aria-pressed="false"
+                    title="Zwrócone — zlecenia zwrócone zleceniodawcy">
+                <span class="rx-stat-value" data-stat-value>–</span>
+                <span class="cx-stat-foot"><span class="rx-stat-label">Zwrócone</span></span>
+            </button>
+            <button type="button" class="rx-stat cx-stat--cancelled" data-stat="cancelled" aria-pressed="false"
+                    title="Anulowane — zlecenia anulowane">
+                <span class="rx-stat-value" data-stat-value>–</span>
+                <span class="cx-stat-foot"><span class="rx-stat-label">Anulowane</span></span>
+            </button>
         </div>
     </div>
+
+    <!-- ===== Pasek filtrów ===== -->
+    <div class="rx-toolbar cx-toolbar" role="search">
+        <div class="rx-seg" role="group" aria-label="Typ zlecenia" id="typeSeg">
+            <button type="button" data-type="all" class="is-active" aria-pressed="true">Wszystkie</button>
+            <button type="button" data-type="sku" aria-pressed="false">SKU</button>
+            <button type="button" data-type="tht" aria-pressed="false">THT</button>
+            <button type="button" data-type="smd" aria-pressed="false">SMD</button>
+        </div>
+
+        <div class="rx-search">
+            <i class="bi bi-search" aria-hidden="true"></i>
+            <input type="search" id="search" class="form-control form-control-sm"
+                   placeholder="Urządzenie lub nr zlecenia"
+                   aria-label="Urządzenie lub numer zlecenia" autocomplete="off">
+        </div>
+
+        <!-- AGENTS.md: data-width="100%" + data-container na komórce + min-width: 0 -->
+        <div class="rx-tool cx-tool--device" id="deviceCell">
+            <select id="list__device" class="selectpicker" data-live-search="true"
+                    data-title="Urządzenie" data-style="rx-picker-btn" aria-label="Urządzenie"
+                    data-width="100%" data-container="#deviceCell" disabled></select>
+        </div>
+
+        <div class="rx-tool cx-tool--small" id="laminateCell">
+            <select id="laminate" class="selectpicker" data-title="Laminat" data-style="rx-picker-btn"
+                    aria-label="Laminat" data-width="100%" data-container="#laminateCell" disabled></select>
+        </div>
+
+        <div class="rx-tool cx-tool--small" id="versionCell">
+            <select id="version" class="selectpicker" data-title="Wersja" data-style="rx-picker-btn"
+                    aria-label="Wersja" data-width="100%" data-container="#versionCell" disabled></select>
+        </div>
+
+        <div class="rx-tool" id="fromCell">
+            <select id="transferFrom" class="selectpicker" data-live-search="true"
+                    data-title="Z magazynu" data-style="rx-picker-btn" aria-label="Z magazynu"
+                    data-width="100%" data-container="#fromCell">
+                <?= $selectRenderer -> renderArraySelect($submagazine_list) ?>
+            </select>
+        </div>
+
+        <div class="rx-tool" id="toCell">
+            <select id="transferTo" class="selectpicker" data-live-search="true"
+                    data-title="Do magazynu" data-style="rx-picker-btn" aria-label="Do magazynu"
+                    data-width="100%" data-container="#toCell">
+                <?= $selectRenderer -> renderArraySelect($submagazine_list) ?>
+            </select>
+        </div>
+
+        <div class="rx-tool" id="userCell">
+            <select id="user" class="selectpicker" multiple data-live-search="true"
+                    data-actions-box="true" data-selected-text-format="count > 1"
+                    data-title="Zlecono dla" data-style="rx-picker-btn" aria-label="Zlecono dla"
+                    data-hide-disabled="true" data-width="100%" data-container="#userCell">
+                <?php foreach($users_name as $id => $name) {
+                    $surname = $users_surname[$id];
+                    $submag = $users_submag[$id];
+                    echo "<option data-submag-id=\"$submag\" value=\"$id\">".$name." ".$surname."</option>";
+                }  ?>
+            </select>
+        </div>
+
+        <div class="rx-tool" id="priorityCell">
+            <select id="priority" class="selectpicker" multiple
+                    data-actions-box="true" data-selected-text-format="count > 1"
+                    data-title="Priorytet" data-style="rx-picker-btn" aria-label="Priorytet"
+                    data-width="100%" data-container="#priorityCell">
+                <?= $selectRenderer -> renderArraySelect($list__priority) ?>
+            </select>
+        </div>
+
+        <div class="rx-daterange" id="dateRange" title="Data utworzenia zlecenia">
+            <i class="bi bi-calendar3" aria-hidden="true"></i>
+            <input type="date" id="dateFrom" aria-label="Utworzone od">
+            <span class="rx-daterange-sep">–</span>
+            <input type="date" id="dateTo" aria-label="Utworzone do">
+        </div>
+
+        <div class="rx-seg" role="group" aria-label="Szybki zakres dat" id="rangeSeg">
+            <button type="button" data-range="30" aria-pressed="false">30 dni</button>
+            <button type="button" data-range="90" aria-pressed="false">90 dni</button>
+            <button type="button" data-range="365" aria-pressed="false">Rok</button>
+            <button type="button" data-range="all" class="is-active" aria-pressed="true">Wszystkie daty</button>
+        </div>
+
+        <div class="rx-toolbar-end">
+            <div class="custom-control custom-switch cx-group-toggle"
+                 title="Łączy identyczne zlecenia w jedną kartę">
+                <input type="checkbox" class="custom-control-input" id="groupTogether">
+                <label class="custom-control-label" for="groupTogether">Grupuj identyczne</label>
+            </div>
+            <button type="button" id="refreshCommissions" class="btn btn-sm rx-btn-quiet" title="Wczytaj listę ponownie">
+                <i class="bi bi-arrow-clockwise rx-spin-icon"></i>
+                <span class="d-none d-sm-inline">Odśwież</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Pola zgodności wstecznej (czytane przez inne skrypty) — NIE są widocznym UI.
+         Typ i status ustawiają teraz segment typu i kafelki statusu. -->
+    <div class="d-none" aria-hidden="true">
+        <select id="type" hidden>
+            <option value=""></option>
+            <option value="sku">SKU</option>
+            <option value="tht">THT</option>
+            <option value="smd">SMD</option>
+        </select>
+        <select id="state" multiple hidden>
+            <?= $selectRenderer -> renderArraySelect($list__state) ?>
+        </select>
+        <input type="checkbox" id="showCancelled" hidden>
+    </div>
+
+    <!-- Linijka wyników + paginacja górna -->
+    <div class="rx-filterbar cx-filterbar">
+        <div class="cx-summary">
+            <span id="commissionsSummary">Wczytywanie zleceń…</span>
+            <button type="button" class="rx-link-btn d-none" id="clearFilters">
+                <i class="bi bi-x-circle"></i> Wyczyść filtry
+            </button>
+        </div>
+        <div id="paginationTop"></div>
+    </div>
+
+    <div class="rx-panel cx-panel" id="commissionsPanel">
+        <div id="commissionsStatus" aria-live="polite"></div>
+        <div class="d-flex flex-wrap justify-content-center" id="container"></div>
+    </div>
+
+    <div id="paginationBottom"></div>
 </div>
 
 <script>
@@ -264,7 +287,7 @@ $paginationRenderer = new PaginationRenderer($currentPage, $totalItems, $itemsPe
     };
 </script>
 
-<script src="<?= asset('public_html/components/commissions/commissions-view-renderer.js') ?>"></script>
-<script src="<?= asset('public_html/components/commissions/commissions-view-main.js') ?>"></script>
-<script src="<?= asset('public_html/components/commissions/commissions-view-cancel.js') ?>"></script>
-<script src="<?= asset('public_html/components/commissions/commissions-view-edit.js') ?>"></script>
+<script src="<?= asset('public_html/components/Commissions/commissions-view-renderer.js') ?>"></script>
+<script src="<?= asset('public_html/components/Commissions/commissions-view-main.js') ?>"></script>
+<script src="<?= asset('public_html/components/Commissions/commissions-view-cancel.js') ?>"></script>
+<script src="<?= asset('public_html/components/Commissions/commissions-view-edit.js') ?>"></script>

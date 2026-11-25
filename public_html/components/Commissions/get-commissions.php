@@ -1,354 +1,591 @@
 <?php
+/**
+ * AJAX endpoint dla strony /commissions — lista zleceń.
+ *
+ * Kontrakt (zamrożony — frontend pisany równolegle):
+ *   Metoda:  POST, form-encoded (jQuery $.ajax({data: {...}})).
+ *   Odpowiedź: application/json; charset=utf-8 — obiekt:
+ *     {
+ *       commissions : [ ...karty zleceń... ],
+ *       totalCount  : int,   // liczba pozycji PRZED stronicowaniem
+ *       hasNextPage : bool,
+ *       currentPage : int,
+ *       counts      : {active, completed, returned, cancelled},
+ *       scope       : {isAdmin, restricted}
+ *     }
+ *
+ * Zasady:
+ *   - brak `states_set` w POST  => domyślnie tylko status `active`
+ *     (działa też dla "gołego" curl-a — nie tylko dla naszego frontu).
+ *   - `states_set` obecne + `states[]` puste => brak ograniczenia statusu.
+ *   - `is_cancelled = 0` tylko wtedy, gdy `cancelled` NIE jest wśród wybranych
+ *     statusów (inaczej kafelek "Anulowane" zawsze pokazywałby 0).
+ *   - BEZ JOIN commission__receivers — join gubił zlecenia bez odbiorcy
+ *     i duplikował wiersze. Używamy EXISTS (owner scope + filtr odbiorców).
+ *   - non-admin widzi TYLKO swoje zlecenia: created_by = uid LUB jest
+ *     odbiorcą. Admin widzi wszystko.
+ *   - `counts` liczy zlecenia wg statusu z WSZYSTKIMI filtrami poza filtrem
+ *     statusu (kafelki statusów).
+ *
+ * Wszystkie wejście z $_POST są sanityzowane (intval / whitelist / quote())
+ * — nigdy nie interpolujemy surowych wartości do SQL.
+ */
 use Atte\DB\MsaDB;
 use Atte\Utils\BomRepository;
 use Atte\Utils\CommissionRepository;
 
-header('Content-Type: application/json');
-$MsaDB = MsaDB::getInstance();
-$usersName = $MsaDB -> readIdName("user", "user_id", "name");
-$usersSurname = $MsaDB -> readIdName("user", "user_id", "surname");
-$users = [];
-foreach($usersName as $key => $name){
-    $users[$key] = $name." ".$usersSurname[$key];
+// config.php jest dorzucany przez .htaccess (auto_prepend_file); wymagamy go
+// tylko wtedy, gdy plik jest wywoływany w sposób, który tego nie robi.
+if (!defined('ROOT_DIRECTORY')) {
+    require_once __DIR__ . "/../../../config/config.php";
 }
-$magazines = $MsaDB -> readIdName("magazine__list", "sub_magazine_id", "sub_magazine_name", "ORDER BY type_id ASC");
-$list__laminate = $MsaDB -> readIdName("list__laminate");
-$list__sku = $MsaDB -> readIdName("list__sku");
-$list__sku_desc = $MsaDB -> readIdName("list__sku", "id", "description");
-$list__tht = $MsaDB -> readIdName("list__tht");
-$list__tht_desc = $MsaDB -> readIdName("list__tht", "id", "description");
-$list__smd = $MsaDB -> readIdName("list__smd");
-$list__smd_desc = $MsaDB -> readIdName("list__smd", "id", "description");
 
-$statements = [1];
-$transferFrom = !empty($_POST["transferFrom"]) || $_POST["transferFrom"] == '0'
-    ? $_POST["transferFrom"]
-    : false;
-$transferTo = !empty($_POST["transferTo"]) || $_POST["transferTo"] == '0'
-    ? $_POST["transferTo"]
-    : false;
-$device = array_filter($_POST["device"]);
-$receivers = $_POST["receivers"] ?? false;
-$state_id = $_POST["state_id"] ?? false;
-$priority_id = $_POST["priority_id"] ?? false;
-$showCancelled = $_POST["showCancelled"] == "true";
-$groupTogether = $_POST["groupTogether"] == "true";
-$dateFrom = !empty($_POST["dateFrom"]) ? $_POST["dateFrom"] : false;
-$dateTo = !empty($_POST["dateTo"]) ? $_POST["dateTo"] : false;
+header('Content-Type: application/json; charset=utf-8');
+header('X-Content-Type-Options: nosniff');
 
-$page = isset($_POST["page"]) ? (int)$_POST["page"] : 1;
-$page = max(1, $page);
-$offset = ($page - 1) * 10;
+// ------------------------------------------------------------------ autoryzacja
+$isAdmin = isset($_SESSION['isAdmin']) && $_SESSION['isAdmin'] === true;
+$currentUserId = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : 0;
 
-if($transferFrom !== false) $statements[] = "warehouse_from_id = ".$transferFrom;
-if($transferTo !== false) $statements[] = "warehouse_to_id = ".$transferTo;
-$commissionRepository = new CommissionRepository($MsaDB);
-$bomRepository = new BomRepository($MsaDB);
+if (!$isAdmin && $currentUserId <= 0) {
+    http_response_code(403);
+    echo json_encode(['error' => 'Brak uprawnień.'], JSON_UNESCAPED_UNICODE);
+    exit;
+}
 
-$bom_id = false;
-if(!empty($device)) {
-    $type = $device[0] ?? null;
-    $deviceId = $device[1] ?? null;
-    $laminateId = $device[2] ?? null;
-    $version = $device[3] ?? null;
+$MsaDB = MsaDB::getInstance();
 
-    $bomValues = [
-        $type."_id" => $deviceId,
-        "laminate_id" => $laminateId,
-        "version" => $version
+try {
+    // ================================================================ wejście
+    $validStates      = ['active', 'completed', 'returned', 'cancelled'];
+    $validPriorities  = ['none', 'standard', 'urgent', 'critical'];
+    $validDeviceTypes = ['sku', 'tht', 'smd'];
+
+    $post = $_POST;
+
+    // POST może przysłać parametr jako skalar albo tablicę — normalizujemy.
+    $asList = static function ($value): array {
+        if ($value === null) {
+            return [];
+        }
+        if (is_array($value)) {
+            return $value;
+        }
+        if (is_string($value) && trim($value) === '') {
+            return [];
+        }
+        return [$value];
+    };
+
+    // --- statusy -------------------------------------------------------
+    $statesSet = array_key_exists('states_set', $post)
+        && $post['states_set'] !== false
+        && $post['states_set'] !== ''
+        && (string)$post['states_set'] !== '0';
+
+    $states = [];
+    if ($statesSet) {
+        foreach ($asList($post['states'] ?? []) as $state) {
+            $state = (string)$state;
+            if (in_array($state, $validStates, true) && !in_array($state, $states, true)) {
+                $states[] = $state;
+            }
+        }
+    } else {
+        // Klient nie zarządza filtrem statusu => domyślnie tylko aktywne.
+        $states = ['active'];
+    }
+    $includeCancelledState = in_array('cancelled', $states, true);
+
+    // --- priorytety -----------------------------------------------------
+    $priorities = [];
+    foreach ($asList($post['priorities'] ?? []) as $priority) {
+        $priority = (string)$priority;
+        if (in_array($priority, $validPriorities, true) && !in_array($priority, $priorities, true)) {
+            $priorities[] = $priority;
+        }
+    }
+
+    // --- odbiorcy ("Zlecono dla") ---------------------------------------
+    $receiverIds = [];
+    foreach ($asList($post['receivers'] ?? []) as $receiver) {
+        $receiver = (int)$receiver;
+        if ($receiver > 0 && !in_array($receiver, $receiverIds, true)) {
+            $receiverIds[] = $receiver;
+        }
+    }
+
+    // --- magazyny -------------------------------------------------------
+    $warehouseFrom = (int)($post['warehouse_from'] ?? 0);
+    $warehouseTo   = (int)($post['warehouse_to'] ?? 0);
+
+    // --- urządzenie / BOM ------------------------------------------------
+    $deviceType = trim((string)($post['device_type'] ?? ''));
+    if (!in_array($deviceType, $validDeviceTypes, true)) {
+        $deviceType = '';
+    }
+    $deviceId   = (int)($post['device_id'] ?? 0);
+    $laminateId = (int)($post['laminate_id'] ?? 0);
+
+    // '' = nie ustawiona, 'n/d' = wersja NULL, cokolwiek innego = tekst.
+    $versionRaw = trim((string)($post['version'] ?? ''));
+    $versionSet = ($versionRaw !== '');
+    $versionValue = $versionSet ? ($versionRaw === 'n/d' ? null : $versionRaw) : null;
+
+    // --- wyszukiwarka -----------------------------------------------------
+    $search = trim((string)($post['search'] ?? ''));
+    // LIKE-wildcards są wycinane, żeby użytkownik nie mógł "napisać" zapytania.
+    $search = str_replace(['%', '_', '\\'], '', $search);
+
+    // --- daty --------------------------------------------------------------
+    $dateFrom = trim((string)($post['date_from'] ?? ''));
+    $dateTo   = trim((string)($post['date_to'] ?? ''));
+    $isDate   = static function (string $value): bool {
+        return (bool)preg_match('/^\d{4}-\d{2}-\d{2}$/', $value);
+    };
+    if (!$isDate($dateFrom)) {
+        $dateFrom = '';
+    }
+    if (!$isDate($dateTo)) {
+        $dateTo = '';
+    }
+
+    // --- stronicowanie -----------------------------------------------------
+    $groupTogether  = (string)($post['group_together'] ?? '0') === '1';
+    $page           = max(1, (int)($post['page'] ?? 1));
+    $itemsPerPage   = array_key_exists('items_per_page', $post) ? (int)$post['items_per_page'] : 20;
+    $itemsPerPage   = max(1, min(50, $itemsPerPage));
+    $offset = ($page - 1) * $itemsPerPage;
+
+    // ================================================================ warunki SQL
+    // $commonConds — wszystkie filtry POZA filtrem statusu (i poza is_cancelled,
+    // który zależy od tego czy `cancelled` jest wybranym statusem).
+    $commonConds = [];
+
+    // --- owner scope -------------------------------------------------------
+    if (!$isAdmin) {
+        $uid = (int)$currentUserId;
+        $commonConds[] = "(cl.created_by = $uid"
+            . " OR EXISTS (SELECT 1 FROM commission__receivers cr_scope"
+            . " WHERE cr_scope.commission_id = cl.id AND cr_scope.user_id = $uid))";
+    }
+
+    // --- priorytet ---------------------------------------------------------
+    if (!empty($priorities)) {
+        $quoted = array_map(fn($p) => $MsaDB->db->quote($p), $priorities);
+        $commonConds[] = "cl.priority IN (" . implode(', ', $quoted) . ")";
+    }
+
+    // --- magazyny ----------------------------------------------------------
+    if ($warehouseFrom > 0) {
+        $commonConds[] = "cl.warehouse_from_id = $warehouseFrom";
+    }
+    if ($warehouseTo > 0) {
+        $commonConds[] = "cl.warehouse_to_id = $warehouseTo";
+    }
+
+    // --- odbiorcy (zawsze EXISTS, nigdy JOIN) -----------------------------
+    if (!empty($receiverIds)) {
+        $commonConds[] = "EXISTS (SELECT 1 FROM commission__receivers cr"
+            . " WHERE cr.commission_id = cl.id AND cr.user_id IN (" . implode(', ', $receiverIds) . "))";
+    }
+
+    // --- urządzenie / BOM ----------------------------------------------------
+    // device_type pusty => w ogóle nie ruszamy bom_id.
+    if ($deviceType !== '') {
+        $bomTable = 'bom__' . $deviceType;      // whitelist: sku|tht|smd
+        $deviceCol = $deviceType . '_id';        // sku_id|tht_id|smd_id
+        $bomConds = [];
+
+        if ($deviceId > 0) {
+            $bomConds[] = "b.$deviceCol = $deviceId";
+        }
+        if ($deviceType === 'smd' && $laminateId > 0) {
+            $bomConds[] = "b.laminate_id = $laminateId";
+        }
+        if ($versionSet) {
+            $bomConds[] = ($versionValue === null)
+                ? "b.version <=> NULL"
+                : "b.version <=> " . $MsaDB->db->quote($versionValue);
+        }
+
+        $bomSubQuery = "SELECT b.id FROM `$bomTable` b"
+            . (empty($bomConds) ? '' : ' WHERE ' . implode(' AND ', $bomConds));
+
+        $commonConds[] = "cl.bom_id IN ($bomSubQuery)";
+        $commonConds[] = "cl.device_type = " . $MsaDB->db->quote($deviceType);
+    }
+
+    // --- wyszukiwarka --------------------------------------------------------
+    if ($search !== '') {
+        $like = $MsaDB->db->quote('%' . $search . '%');
+        $searchParts = [];
+        if (ctype_digit($search)) {
+            // Numer zlecenia (cl.id) — tylko gdy termin to same cyfry.
+            $searchParts[] = "cl.id = " . (int)$search;
+        }
+        foreach ($validDeviceTypes as $type) {
+            $searchParts[] = "EXISTS (SELECT 1 FROM bom__$type b"
+                . " JOIN list__$type l ON l.id = b.{$type}_id"
+                . " WHERE b.id = cl.bom_id"
+                . " AND (l.name LIKE $like OR l.description LIKE $like))";
+        }
+        $commonConds[] = "(" . implode(' OR ', $searchParts) . ")";
+    }
+
+    // --- daty ----------------------------------------------------------------
+    if ($dateFrom !== '') {
+        $commonConds[] = "cl.created_at >= " . $MsaDB->db->quote($dateFrom . ' 00:00:00');
+    }
+    if ($dateTo !== '') {
+        $commonConds[] = "cl.created_at <= " . $MsaDB->db->quote($dateTo . ' 23:59:59');
+    }
+
+    // ================================================================ zapytania
+    // --- lista zleceń -------------------------------------------------------
+    $listConds = $commonConds;
+    if (!$includeCancelledState) {
+        $listConds[] = "cl.is_cancelled = 0";
+    }
+    if (!empty($states)) {
+        $quotedStates = array_map(fn($s) => $MsaDB->db->quote($s), $states);
+        $listConds[] = "cl.state IN (" . implode(', ', $quotedStates) . ")";
+    }
+
+    $rows = $MsaDB->query(
+        "SELECT cl.id, cl.created_by, cl.warehouse_from_id, cl.warehouse_to_id,
+                cl.device_type, cl.bom_id, cl.qty, cl.qty_produced, cl.qty_returned,
+                cl.state, cl.priority, cl.is_cancelled, cl.created_at
+           FROM `commission__list` cl
+          WHERE " . implode(' AND ', $listConds) . "
+          ORDER BY cl.created_at DESC, cl.id DESC",
+        \PDO::FETCH_ASSOC
+    );
+
+    $totalCountRows = count($rows);
+
+    // Indeks id => wiersz (potrzebny przy grupowaniu: stan i is_cancelled
+    // liczymy dla KAŻDEGO zlecenia w grupie).
+    $rowsById = [];
+    foreach ($rows as $row) {
+        $rowsById[(int)$row['id']] = $row;
+    }
+
+    // Cache BOM-ów (jedno zapytanie na unikalną parę typ+id, nie na zlecenie).
+    $bomCache = [];
+
+    // --- kafelki statusów (bez filtra statusu) --------------------------------
+    $countConds = $commonConds;
+    // Anulowane zliczamy zawsze (inaczej kafelek "Anulowane" = 0),
+    // ale nie chcemy zliczać anulowanych w pozostałych statusach.
+    $countConds[] = "(cl.is_cancelled = 0 OR cl.state = 'cancelled')";
+
+    $counts = ['active' => 0, 'completed' => 0, 'returned' => 0, 'cancelled' => 0];
+    $countsRows = $MsaDB->query(
+        "SELECT cl.state AS state, COUNT(*) AS c
+           FROM `commission__list` cl
+          WHERE " . implode(' AND ', $countConds) . "
+          GROUP BY cl.state",
+        \PDO::FETCH_ASSOC
+    );
+    foreach ($countsRows as $countRow) {
+        $stateName = (string)$countRow['state'];
+        if (isset($counts[$stateName])) {
+            $counts[$stateName] = (int)$countRow['c'];
+        }
+    }
+
+    // ================================================================ słowniki
+    $usersName    = $MsaDB->readIdName("user", "user_id", "name");
+    $usersSurname = $MsaDB->readIdName("user", "user_id", "surname");
+    $users = [];
+    foreach ($usersName as $key => $name) {
+        $users[$key] = $name . " " . ($usersSurname[$key] ?? '');
+    }
+
+    $magazines      = $MsaDB->readIdName("magazine__list", "sub_magazine_id", "sub_magazine_name", "ORDER BY type_id ASC");
+    $list__laminate = $MsaDB->readIdName("list__laminate");
+    $list__sku      = $MsaDB->readIdName("list__sku");
+    $list__sku_desc = $MsaDB->readIdName("list__sku", "id", "description");
+    $list__tht      = $MsaDB->readIdName("list__tht");
+    $list__tht_desc = $MsaDB->readIdName("list__tht", "id", "description");
+    $list__smd      = $MsaDB->readIdName("list__smd");
+    $list__smd_desc = $MsaDB->readIdName("list__smd", "id", "description");
+
+    // Nazwa / opis urządzenia wg typu (bez zmiennej-zmiennej).
+    $deviceNameMap = [
+        'sku' => $list__sku,
+        'tht' => $list__tht,
+        'smd' => $list__smd
+    ];
+    $deviceDescMap = [
+        'sku' => $list__sku_desc,
+        'tht' => $list__tht_desc,
+        'smd' => $list__smd_desc
     ];
 
-    $bomValues = array_filter($bomValues, function($value) {
-        return !is_null($value);
-    });
-    if($bomValues['version'] == 'n/d') $bomValues['version'] = NULL;
+    $commissionRepository = new CommissionRepository($MsaDB);
+    $bomRepository        = new BomRepository($MsaDB);
 
-    $bomsFound = $bomRepository -> getBomByValues($type, $bomValues);
-    foreach($bomsFound as $bom)
-    {
-        $bom_id = $bom -> id;
-        $statements[] = "device_type = '".$type."' AND bom_id = ".$bom_id;
-    }
-}
-
-if($receivers) {
-    $receiversStatement = array();
-    foreach($receivers as $receiver) {
-        $receiversStatement[] = "cr.user_id = ".$receiver;
-    }
-    $statements[] = "(".implode(" OR ", $receiversStatement).")";
-}
-
-if($state_id) {
-    $stateStatement = array();
-    foreach($state_id as $state) {
-        $stateStatement[] = "state = '".$state."'";
-    }
-    $statements[] = "(".implode(" OR ", $stateStatement).")";
-}
-
-if($priority_id) {
-    $priorityStatement = array();
-    foreach($priority_id as $priority) {
-        $priorityStatement[] = "priority = '".$priority."'";
-    }
-    $statements[] = "(".implode(" OR ", $priorityStatement).")";
-}
-
-if(!$showCancelled) {
-    $statements[] = "is_cancelled = 0";
-}
-
-if($dateFrom !== false) {
-    $statements[] = "DATE(cl.created_at) >= '".$dateFrom."'";
-}
-
-if($dateTo !== false) {
-    $statements[] = "DATE(cl.created_at) <= '".$dateTo."'";
-}
-
-$add = implode(" AND ", $statements);
-
-$allIdsQuery = $MsaDB -> query(
-    "SELECT DISTINCT cl.id 
-     FROM `commission__list` cl 
-     JOIN commission__receivers cr on cl.id = cr.commission_id 
-     WHERE $add 
-     ORDER BY cl.created_at DESC",
-    PDO::FETCH_COLUMN
-);
-
-$nextPageAvailable = false;
-if(isset($resultQuery[10]))
-{
-    unset($resultQuery[10]);
-    $nextPageAvailable = true;
-}
-
-$groupedCommissionsMap = [];
-$potentialGroupsMap = [];
-
-$priorityMap = [
-    'none' => 0,
-    'standard' => 1,
-    'urgent' => 2,
-    'critical' => 3
-];
-
-foreach($allIdsQuery as $id) {
-    $commission = $commissionRepository->getCommissionById($id);
-    $type = $commission->deviceType;
-    $row = $commission->commissionValues;
-    $bomId = $row["bom_id"];
-    $receivers = $commission->getReceivers();
-    sort($receivers);
-    $receivers = implode(',', $receivers);
-
-    $groupKey = $type.'_'.$bomId.'_'.$row["warehouse_from_id"].'_'.$row["warehouse_to_id"].'_'.$receivers.'_'.$row["state"];
-
-    if(!isset($potentialGroupsMap[$groupKey])) {
-        $potentialGroupsMap[$groupKey] = 1;
-    } else {
-        $potentialGroupsMap[$groupKey]++;
-    }
-}
-
-if($groupTogether) {
-    $groupedCommissions = [];
-    foreach($allIdsQuery as $id) {
-        $commission = $commissionRepository->getCommissionById($id);
-        $type = $commission->deviceType;
-        $row = $commission->commissionValues;
-        $bomId = $row["bom_id"];
-        $receiversList = $commission->getReceivers();
-        sort($receiversList);
-        $receivers = implode(',', $receiversList);
-
-        $groupKey = $type.'_'.$bomId.'_'.$row["warehouse_from_id"].'_'.$row["warehouse_to_id"].'_'.$receivers.'_'.$row["state"];
-
-        if(!isset($groupedCommissionsMap[$groupKey])) {
-            $groupedCommissionsMap[$groupKey] = [
-                'commission' => $commission,
-                'ids' => [$id],
-                'totalQuantity' => (int)$row["qty"],
-                'totalProduced' => (int)$row["qty_produced"],
-                'totalReturned' => (int)$row["qty_returned"],
-                'maxPriority' => $row["priority"]
-            ];
-        } else {
-            $groupedCommissionsMap[$groupKey]['ids'][] = $id;
-            $groupedCommissionsMap[$groupKey]['totalQuantity'] += (int)$row["qty"];
-            $groupedCommissionsMap[$groupKey]['totalProduced'] += (int)$row["qty_produced"];
-            $groupedCommissionsMap[$groupKey]['totalReturned'] += (int)$row["qty_returned"];
-
-            $currentMaxPriority = $groupedCommissionsMap[$groupKey]['maxPriority'];
-            $newPriorityVal = $priorityMap[$row["priority"]] ?? 0;
-            $maxPriorityVal = $priorityMap[$currentMaxPriority] ?? 0;
-            if ($newPriorityVal > $maxPriorityVal) {
-                $groupedCommissionsMap[$groupKey]['maxPriority'] = $row["priority"];
+    // ================================================================ odbiorcy
+    $allIds = array_map('intval', array_column($rows, 'id'));
+    $receiversByCommission = [];
+    if (!empty($allIds)) {
+        // Jedno zapytanie na paczkę id (zamiast zapytania per zlecenie).
+        foreach (array_chunk($allIds, 500) as $idChunk) {
+            foreach ($commissionRepository->getReceiversForCommissions($idChunk) as $commissionId => $receiverList) {
+                $receiversByCommission[(int)$commissionId] = $receiverList;
             }
         }
     }
-    $totalCount = count($groupedCommissionsMap);
-    $groupedKeys = array_keys($groupedCommissionsMap);
 
-    $paginatedKeys = array_slice($groupedKeys, $offset, 10);
-    $nextPageAvailable = count($groupedKeys) > ($offset + 10);
-
-    $commissions = [];
-    foreach($paginatedKeys as $key) {
-        $commissions[] = $groupedCommissionsMap[$key];
-    }
-} else {
-    $totalCount = count($allIdsQuery);
-
-    $paginatedIds = array_slice($allIdsQuery, $offset, 10);
-    $nextPageAvailable = count($allIdsQuery) > ($offset + 10);
-
-    $commissions = [];
-    foreach($paginatedIds as $id) {
-        $commission = $commissionRepository->getCommissionById($id);
-        $commissions[] = [
-            'commission' => $commission,
-            'ids' => [$id],
-            'totalQuantity' => (int)$commission->commissionValues["qty"],
-            'totalProduced' => (int)$commission->commissionValues["qty_produced"],
-            'totalReturned' => (int)$commission->commissionValues["qty_returned"],
-            'maxPriority' => $commission->commissionValues["priority"]
-        ];
-    }
-}
-
-$statsQuery = $MsaDB -> query(
-    "SELECT 
-        COUNT(DISTINCT CASE WHEN cl.state = 'active' THEN cl.id END) as active_count,
-        COUNT(DISTINCT CASE WHEN cl.state = 'completed' THEN cl.id END) as completed_count,
-        COUNT(DISTINCT CASE WHEN cl.state = 'returned' THEN cl.id END) as returned_count
-    FROM `commission__list` cl 
-    JOIN commission__receivers cr on cl.id = cr.commission_id 
-    WHERE $add",
-    PDO::FETCH_ASSOC
-);
-
-$stats = $statsQuery[0] ?? ['active_count' => 0, 'completed_count' => 0, 'returned_count' => 0];
-$stats['grouped_count'] = $groupTogether ? $totalCount : 0;
-
-$result = [];
-foreach($commissions as $commissionData) {
-    $commission = $commissionData['commission'];
-    $type = $commission->deviceType;
-    $row = $commission->commissionValues;
-
-    $isGrouped = count($commissionData['ids']) > 1;
-
+    // ================================================================ grupowanie
+    $priorityMap = [
+        'none'     => 0,
+        'standard' => 1,
+        'urgent'   => 2,
+        'critical' => 3
+    ];
     $stateMap = [
-        'active' => 1,
+        'active'    => 1,
         'completed' => 2,
-        'returned' => 3,
+        'returned'  => 3,
         'cancelled' => 4
     ];
-    if($isGrouped) {
-        $states = [];
-        foreach($commissionData['ids'] as $groupedId) {
-            $groupedCommission = $commissionRepository->getCommissionById($groupedId);
-            $states[] = $stateMap[$groupedCommission->commissionValues["state"]] ?? 1;
+
+    // Odbiornicy w kolejności rosnącej (jak dotychczas) + klucz grupy.
+    $receiversOf = static function (int $commissionId) use ($receiversByCommission): array {
+        $receivers = $receiversByCommission[$commissionId] ?? [];
+        sort($receivers);
+        return $receivers;
+    };
+
+    $groupKeyOf = static function (array $row, array $receivers): string {
+        return $row['device_type'] . '_'
+            . $row['bom_id'] . '_'
+            . $row['warehouse_from_id'] . '_'
+            . $row['warehouse_to_id'] . '_'
+            . implode(',', $receivers) . '_'
+            . $row['state'];
+    };
+
+    // Ile zleceń w grupie (do kafelka "Możliwe do zgrupowania").
+    $potentialGroupsMap = [];
+    foreach ($rows as $row) {
+        $rowId = (int)$row['id'];
+        $groupKey = $groupKeyOf($row, $receiversOf($rowId));
+        if (!isset($potentialGroupsMap[$groupKey])) {
+            $potentialGroupsMap[$groupKey] = 1;
+        } else {
+            $potentialGroupsMap[$groupKey]++;
         }
-        $state_numeric = min($states);
-        $state = array_search($state_numeric, $stateMap);
-    } else {
-        $state = $row["state"];
-        $state_numeric = $stateMap[$state] ?? 1;
-    }
-    $state_numeric = $stateMap[$state] ?? 1;
-
-    $priority = $commissionData['maxPriority'];
-    $priority_numeric = $priorityMap[$priority] ?? 0;
-
-    if ($isGrouped && $state === 'returned') {
-        $priority_numeric = 0;
     }
 
-    $colors = ["transparent", "green", "yellow", "red"];
-    $bomId = $row["bom_id"];
-    $deviceBom = $bomRepository -> getBomById($type, $bomId);
-    $deviceId = $deviceBom -> deviceId;
-    $device_version = $deviceBom -> version;
-    $device_laminate_id = $deviceBom -> laminateId;
-    $device_laminate = !is_null($deviceBom -> laminateId) ? "Laminat: <b>".$list__laminate[$device_laminate_id]."</b>" : "" ;
-    $device_laminate_and_version = $device_laminate." Wersja: <b>".$device_version."</b>";
+    $nextPageAvailable = false;
 
-    // Check cancellation status - for grouped commissions, check all in group
-    $isCancelled = $row["is_cancelled"];
-    $cancelledCount = 0;
-    $totalInGroup = count($commissionData['ids']);
+    if ($groupTogether) {
+        $groupedCommissionsMap = [];
+        foreach ($rows as $row) {
+            $rowId = (int)$row['id'];
+            $groupKey = $groupKeyOf($row, $receiversOf($rowId));
 
-    if($isGrouped) {
-        foreach($commissionData['ids'] as $groupedId) {
-            $groupedCommission = $commissionRepository->getCommissionById($groupedId);
-            if($groupedCommission->commissionValues["is_cancelled"] == 1) {
-                $cancelledCount++;
+            if (!isset($groupedCommissionsMap[$groupKey])) {
+                $groupedCommissionsMap[$groupKey] = [
+                    'row'           => $row,
+                    'ids'           => [$rowId],
+                    'totalQuantity' => (int)($row['qty'] ?? 0),
+                    'totalProduced' => (int)($row['qty_produced'] ?? 0),
+                    'totalReturned' => (int)($row['qty_returned'] ?? 0),
+                    'maxPriority'   => $row['priority']
+                ];
+            } else {
+                $groupedCommissionsMap[$groupKey]['ids'][] = $rowId;
+                $groupedCommissionsMap[$groupKey]['totalQuantity'] += (int)($row['qty'] ?? 0);
+                $groupedCommissionsMap[$groupKey]['totalProduced'] += (int)($row['qty_produced'] ?? 0);
+                $groupedCommissionsMap[$groupKey]['totalReturned'] += (int)($row['qty_returned'] ?? 0);
+
+                $currentMaxPriority = $groupedCommissionsMap[$groupKey]['maxPriority'];
+                $newPriorityVal = $priorityMap[$row['priority']] ?? 0;
+                $maxPriorityVal = $priorityMap[$currentMaxPriority] ?? 0;
+                if ($newPriorityVal > $maxPriorityVal) {
+                    $groupedCommissionsMap[$groupKey]['maxPriority'] = $row['priority'];
+                }
             }
         }
-        // Only mark as cancelled if ALL commissions in group are cancelled
-        $isCancelled = ($cancelledCount === $totalInGroup) ? 1 : 0;
+
+        $totalCount = count($groupedCommissionsMap);
+        $groupedKeys = array_keys($groupedCommissionsMap);
+        $paginatedKeys = array_slice($groupedKeys, $offset, $itemsPerPage);
+        $nextPageAvailable = count($groupedKeys) > ($offset + $itemsPerPage);
+
+        $commissions = [];
+        foreach ($paginatedKeys as $key) {
+            $commissions[] = $groupedCommissionsMap[$key];
+        }
+    } else {
+        $totalCount = $totalCountRows;
+        $paginatedRows = array_slice($rows, $offset, $itemsPerPage);
+        $nextPageAvailable = $totalCountRows > ($offset + $itemsPerPage);
+
+        $commissions = [];
+        foreach ($paginatedRows as $row) {
+            $commissions[] = [
+                'row'           => $row,
+                'ids'           => [(int)$row['id']],
+                'totalQuantity' => (int)($row['qty'] ?? 0),
+                'totalProduced' => (int)($row['qty_produced'] ?? 0),
+                'totalReturned' => (int)($row['qty_returned'] ?? 0),
+                'maxPriority'   => $row['priority']
+            ];
+        }
     }
 
-    $receivers = $commission -> getReceivers();
-    sort($receivers);
-    $classes = ['list-group-item-primary', '', 'alert-secondary', 'list-group-item-dark border-secondary', 'list-group-item-danger'];
-    $class = $classes[$state_numeric];
-    if($isCancelled == 1 ) $class = 'list-group-item-danger';
-    $receiversName = array();
-    foreach($receivers as $receiver) {
-        $receiversName[] = $users[$receiver];
+    // ================================================================ karty
+    $result = [];
+    foreach ($commissions as $commissionData) {
+        $row = $commissionData['row'];
+        $rowId = (int)$row['id'];
+        $type = (string)$row['device_type'];
+        $groupIds = $commissionData['ids'];
+        $isGrouped = count($groupIds) > 1;
+
+        // --- status ---------------------------------------------------------
+        if ($isGrouped) {
+            $states = [];
+            foreach ($groupIds as $groupedId) {
+                $states[] = $stateMap[$groupedId === $rowId ? $row['state'] : ($rowsById[$groupedId]['state'] ?? 'active')] ?? 1;
+            }
+            $stateNumeric = min($states);
+            $state = array_search($stateNumeric, $stateMap);
+        } else {
+            $state = $row['state'];
+            $stateNumeric = $stateMap[$state] ?? 1;
+        }
+        $stateNumeric = $stateMap[$state] ?? 1;
+
+        // --- priorytet -------------------------------------------------------
+        $priority = $commissionData['maxPriority'];
+        $priorityNumeric = $priorityMap[$priority] ?? 0;
+        if ($isGrouped && $state === 'returned') {
+            $priorityNumeric = 0;
+        }
+
+        $colors = ["transparent", "green", "yellow", "red"];
+
+        // --- urządzenie (BOM) -------------------------------------------------
+        $bomId = $row['bom_id'];
+        $deviceBom = null;
+        $bomCacheKey = $type . ':' . $bomId;
+        if (!array_key_exists($bomCacheKey, $bomCache)) {
+            try {
+                $bomCache[$bomCacheKey] = $bomRepository->getBomById($type, (int)$bomId);
+            } catch (\Throwable $e) {
+                $bomCache[$bomCacheKey] = null;
+            }
+        }
+        $deviceBom = $bomCache[$bomCacheKey];
+
+        $deviceId = $deviceBom ? $deviceBom->deviceId : 0;
+        $deviceVersion = $deviceBom ? $deviceBom->version : null;
+        $deviceLaminateId = $deviceBom ? $deviceBom->laminateId : null;
+        $deviceLaminate = ($deviceLaminateId !== null)
+            ? "Laminat: <b>" . ($list__laminate[$deviceLaminateId] ?? '') . "</b>"
+            : "";
+        $deviceLaminateAndVersion = $deviceLaminate . " Wersja: <b>" . ($deviceVersion ?? '') . "</b>";
+
+        // --- anulowanie -------------------------------------------------------
+        $isCancelled = (int)($row['is_cancelled'] ?? 0);
+        $cancelledCount = 0;
+        $totalInGroup = count($groupIds);
+
+        if ($isGrouped) {
+            foreach ($groupIds as $groupedId) {
+                $groupedRow = ($groupedId === $rowId) ? $row : ($rowsById[$groupedId] ?? null);
+                if ($groupedRow !== null && (int)($groupedRow['is_cancelled'] ?? 0) == 1) {
+                    $cancelledCount++;
+                }
+            }
+            // Grupa jest anulowana tylko wtedy, gdy anulowane są WSZYSTkie zlecenia.
+            $isCancelled = ($cancelledCount === $totalInGroup) ? 1 : 0;
+        }
+
+        // --- odbiorcy ----------------------------------------------------------
+        $receivers = $receiversOf($rowId);
+        $classes = ['list-group-item-primary', '', 'alert-secondary', 'list-group-item-dark border-secondary', 'list-group-item-danger'];
+        $class = $classes[$stateNumeric];
+        if ($isCancelled == 1) {
+            $class = 'list-group-item-danger';
+        }
+        $receiversName = [];
+        foreach ($receivers as $receiver) {
+            $receiversName[] = $users[$receiver] ?? '';
+        }
+
+        $groupKey = $groupKeyOf($row, $receivers);
+        $canBeGrouped = !$groupTogether && isset($potentialGroupsMap[$groupKey]) && $potentialGroupsMap[$groupKey] > 1;
+
+        $isPartiallyCancelled = $isGrouped && $cancelledCount > 0 && $cancelledCount < $totalInGroup;
+
+        $showCancelAction = ($state !== 'returned' && $state !== 'cancelled' && $isCancelled != 1);
+        $showDetailsAction = ($state === 'returned' || $state === 'cancelled' || $isCancelled == 1);
+
+        $createdBy = (int)($row['created_by'] ?? 0);
+
+        $result[] = [
+            "class" => $class,
+            "class2" => ($stateNumeric != 3) ? 'text-muted' : '',
+            "class3" => ($stateNumeric != 1 || $isCancelled == 1) ? 'table-light' : '',
+            "isHidden" => $isCancelled == 1 ? "hidden" : "",
+            "showCancelAction" => $showCancelAction ? "" : "d-none",
+            "showDetailsAction" => $showDetailsAction ? "" : "d-none",
+            "showGroupBadge" => $isGrouped ? "" : "hidden",
+            "showPotentialGroupBadge" => $canBeGrouped ? "" : "hidden",
+            "potentialGroupCount" => $canBeGrouped ? $potentialGroupsMap[$groupKey] : 0,
+            "showPartialCancellationBadge" => $isPartiallyCancelled ? "" : "hidden",
+            "cancelledInGroup" => $cancelledCount,
+            "totalInGroup" => $totalInGroup,
+            "color" => $colors[$priorityNumeric],
+            "warehouseFromId" => $row["warehouse_from_id"],
+            "warehouseFrom" => $magazines[$row["warehouse_from_id"]] ?? '',
+            "warehouseToId" => $row["warehouse_to_id"],
+            "warehouseTo" => $magazines[$row["warehouse_to_id"]] ?? '',
+            "isCancelled" => $isCancelled,
+            "id" => $row["id"],
+            "receivers" => implode(", ", $receivers),
+            "priority" => $priority,
+            "deviceDescription" => $deviceDescMap[$type][$deviceId] ?? '',
+            "deviceName" => $deviceNameMap[$type][$deviceId] ?? '',
+            "deviceLaminateAndVersion" => $deviceLaminateAndVersion,
+            "state" => $state,
+            "stateId" => $stateNumeric,
+            "receiversName" => implode(", ", $receiversName),
+            "quantity" => $commissionData['totalQuantity'],
+            "quantityProduced" => $commissionData['totalProduced'],
+            "quantityReturned" => $commissionData['totalReturned'],
+            "timestampCreated" => $row["created_at"],
+            "groupedCount" => count($commissionData['ids']),
+            "groupedIds" => implode(',', $commissionData['ids']),
+            "cancelledClass" => $isCancelled == 1 ? "commission-cancelled" : "",
+            "cancelledStyle" => $isCancelled == 1 ? "opacity: 0.7; filter: grayscale(50%);" : "",
+            "createdById" => $createdBy,
+            "createdByName" => $users[$createdBy] ?? ''
+        ];
     }
 
-    $groupKey = $type.'_'.$bomId.'_'.$row["warehouse_from_id"].'_'.$row["warehouse_to_id"].'_'.implode(',', $receivers).'_'.$state;
-    $canBeGrouped = !$groupTogether && isset($potentialGroupsMap[$groupKey]) && $potentialGroupsMap[$groupKey] > 1;
-
-    $isPartiallyCancelled = $isGrouped && $cancelledCount > 0 && $cancelledCount < $totalInGroup;
-
-    $showCancelAction = ($state !== 'returned' && $state !== 'cancelled' && $isCancelled != 1);
-    $showDetailsAction = ($state === 'returned' || $state === 'cancelled' || $isCancelled == 1);
-
-    $result[] = [
-        "class" => $class,
-        "class2" => ($state_numeric != 3) ? 'text-muted' : '',
-        "class3" => ($state_numeric != 1 || $isCancelled == 1) ? 'table-light' : '',
-        "isHidden" => $isCancelled == 1 ? "hidden" : "",
-        "showCancelAction" => $showCancelAction ? "" : "d-none",
-        "showDetailsAction" => $showDetailsAction ? "" : "d-none",
-        "showGroupBadge" => $isGrouped ? "" : "hidden",
-        "showPotentialGroupBadge" => $canBeGrouped ? "" : "hidden",
-        "potentialGroupCount" => $canBeGrouped ? $potentialGroupsMap[$groupKey] : 0,
-        "showPartialCancellationBadge" => $isPartiallyCancelled ? "" : "hidden",
-        "cancelledInGroup" => $cancelledCount,
-        "totalInGroup" => $totalInGroup,
-        "color" => $colors[$priority_numeric],
-        "warehouseFromId" => $row["warehouse_from_id"],
-        "warehouseFrom" => $magazines[$row["warehouse_from_id"]],
-        "warehouseToId" => $row["warehouse_to_id"],
-        "warehouseTo" => $magazines[$row["warehouse_to_id"]],
-        "isCancelled" => $isCancelled,
-        "id" => $row["id"],
-        "receivers" => implode(", ", $receivers),
-        "priority" => $priority,
-        "deviceDescription" => ${"list__".$type."_desc"}[$deviceId],
-        "deviceName" => ${"list__".$type}[$deviceId],
-        "deviceLaminateAndVersion" => $device_laminate_and_version,
-        "state" => $state,
-        "stateId" => $state_numeric,
-        "receiversName" => implode(", ", $receiversName),
-        "quantity" => $commissionData['totalQuantity'],
-        "quantityProduced" => $commissionData['totalProduced'],
-        "quantityReturned" => $commissionData['totalReturned'],
-        "timestampCreated" => $row["created_at"],
-        "groupedCount" => count($commissionData['ids']),
-        "groupedIds" => implode(',', $commissionData['ids']),
-        "cancelledClass" => $isCancelled == 1 ? "commission-cancelled" : "",
-        "cancelledStyle" => $isCancelled == 1 ? "opacity: 0.7; filter: grayscale(50%);" : ""
+    $payload = [
+        'commissions' => $result,
+        'totalCount'  => (int)$totalCount,
+        'hasNextPage' => (bool)$nextPageAvailable,
+        'currentPage' => (int)$page,
+        'counts'      => $counts,
+        'scope'       => [
+            'isAdmin'    => (bool)$isAdmin,
+            'restricted' => !$isAdmin
+        ]
     ];
-}
 
-echo json_encode([$result, $nextPageAvailable, $totalCount, $stats]);
+    echo json_encode($payload, JSON_UNESCAPED_UNICODE);
+} catch (\Throwable $e) {
+    echo json_encode(['error' => 'Błąd: ' . $e->getMessage()], JSON_UNESCAPED_UNICODE);
+}
 exit;

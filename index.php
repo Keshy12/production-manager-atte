@@ -61,7 +61,7 @@ switch ($request) {
         break;
     case 'commissions':
         includeWithVariables($headerDir, array('title' => 'Zlecenia'));
-        require $componentsDir . '/commissions/commissions-view.php';
+        require $componentsDir . '/Commissions/commissions-view.php';
         break;
     case 'notification':
         includeWithVariables($headerDir, array('title' => 'Powiadomienie'));
