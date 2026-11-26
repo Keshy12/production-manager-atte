@@ -218,8 +218,9 @@ Six scripts. All use `Atte\Utils\Locker`
     decides the scope — a client cannot widen its own view. A normal user
     is always in normal mode.
   - Per-page capability lives in `config/view-modes.php`: route =>
-    `'both'` (admin switches), `'admin'` (admin-only page),
-    `'placeholder'` (entry not confirmed yet — bar without a switch).
+    `'both'` (admin switches, page has a real user view), `'admin'`
+    (admin-only page, no switch), `'placeholder'` (switch present, but
+    the page has no user view yet — only the bar and the session change).
     Longest prefix wins (`purchase/receipts/new` over `purchase/receipts`).
   - The bar is rendered by the LAYOUT
     (`public_html/assets/layout/header.php` → `components/Shared/view-mode-bar.php`),

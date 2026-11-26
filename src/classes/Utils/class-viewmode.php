@@ -8,8 +8,9 @@ namespace Atte\Utils;
  *   • CAP_BOTH       — ma widok administratora i widok użytkownika;
  *                      administrator przełącza paskiem trybu.
  *   • CAP_ADMIN      — strona tylko dla administratora (brak przełącznika).
- *   • CAP_PLACEHOLDER— wpis jeszcze niepotwierdzony: pasek się pokazuje,
- *                      ale strona nie ma jeszcze widoku użytkownika.
+ *   • CAP_PLACEHOLDER— przełącznik jest, ale widok użytkownika jeszcze
+ *                      nie istnieje: tryb zmienia stan paska i sesji,
+ *                      dane strony pozostają bez zmian.
  *   • brak wpisu      — strona bez trybów (pasek się nie pokazuje).
  *
  * Tryb trzymany jest w SESJI (`$_SESSION['view_mode']`) — to serdec
@@ -27,7 +28,7 @@ class ViewMode
     public const CAP_BOTH = 'both';
     /** Strona tylko dla administratora — bez przełącznika. */
     public const CAP_ADMIN = 'admin';
-    /** Wpis jeszcze niepotwierdzony — pasek bez przełącznika. */
+    /** Przełącznik bez widoku użytkownika — dane strony nie reagują. */
     public const CAP_PLACEHOLDER = 'placeholder';
 
     /** Trasę ustawia router (index.php) PRZED wyrenderowaniem layoutu. */
@@ -228,13 +229,21 @@ class ViewMode
 
     /**
      * Czy administrator może PRZEŁĄCZYĆ tryb na tej stronie.
+     *
+     * Strona 'both' ma prawdziwy widok użytkownika; 'placeholder' ma
+     * przełącznik, ale dane strony nie reagują na tryb (zmienia się
+     * tylko stan paska i sesji).
      */
     public static function canSwitch(?string $route = null): bool
     {
         if (!self::isAdminUser()) {
             return false;
         }
-        return self::capability($route) === self::CAP_BOTH;
+        return in_array(
+            self::capability($route),
+            [self::CAP_BOTH, self::CAP_PLACEHOLDER],
+            true
+        );
     }
 
     /**

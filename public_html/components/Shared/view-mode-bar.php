@@ -21,7 +21,7 @@ if ($vmCapability === null || !ViewMode::isAdminUser()) {
 }
 
 $vmMode = ViewMode::effectiveMode($vmRoute);
-$vmCanSwitch = ($vmCapability === ViewMode::CAP_BOTH);
+$vmCanSwitch = ViewMode::canSwitch($vmRoute);
 $vmLabels = ViewMode::labels();
 $vmLabel = $vmLabels[$vmMode] ?? $vmLabels[ViewMode::MODE_ADMIN];
 ?>
