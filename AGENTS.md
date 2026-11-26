@@ -212,6 +212,27 @@ Six scripts. All use `Atte\Utils\Locker`
   For "open in new tab" flows, do `$.ajax(...).done(r => window.open(r.edit_url, '_blank'))`
   AFTER receiving the response, so you can clean up local state first
   (remove used items from cart, refresh badges) before the new tab opens.
+- **View mode (admin / normal):** one shared component for the whole app.
+  - `Atte\Utils\ViewMode` (`src/classes/Utils/class-viewmode.php`) holds the
+    mode. It lives in the SESSION (`$_SESSION['view_mode']`), so the SERVER
+    decides the scope — a client cannot widen its own view. A normal user
+    is always in normal mode.
+  - Per-page capability lives in `config/view-modes.php`: route =>
+    `'both'` (admin switches), `'admin'` (admin-only page),
+    `'placeholder'` (entry not confirmed yet — bar without a switch).
+    Longest prefix wins (`purchase/receipts/new` over `purchase/receipts`).
+  - The bar is rendered by the LAYOUT
+    (`public_html/assets/layout/header.php` → `components/Shared/view-mode-bar.php`),
+    above the page content, and is visible to ADMINS ONLY.
+  - The router sets the route before rendering
+    (`ViewMode::bootstrap($request)` in `index.php`); `includeWithVariables()`
+    injects the mode context into every view.
+  - The switch posts to `components/Shared/set-view-mode.php` and fires a
+    `viewmode:change` event on `document`. Pages listen and reload their
+    data — that is where a page reacts to a mode change.
+  - In a data endpoint, the scope comes from the session:
+    `ViewMode::storedMode()` / `ViewMode::isAdminUser()` — never trust a
+    scope sent by the client.
 - **bootstrap-select `width` option:** for a picker that must
   fill its parent and stay responsive, set `data-width="100%"` —
   the picker becomes exactly the parent's width and the plugin
