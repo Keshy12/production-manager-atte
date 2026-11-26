@@ -3,8 +3,9 @@
  *
  * Zakładka „Do wykonania" (/commissions) — wszystkie otwarte zlecenia
  * (aktywne + ukończone) jako wiersze URZĄDZEŃ (urządzenie + wersja BOM),
- * rozwijane do wierszy zleceń. Admin: wiersze urządzeń pod nagłówkami
- * zleceniobiorców.
+ * rozwijane do wierszy zleceń. W trybie administratora wiersze urządzeń
+ * leżą pod nagłówkami zleceniobiorców; w trybie normalnym — płaska lista,
+ * bez nazwisk.
  *
  * Dane są wczytywane RAZ (get-commissions.php, do 500 zleceń); filtry
  * (wyszukiwarka, typ, zleceniobiorca, priorytet) działają po stronie
@@ -278,7 +279,9 @@
         loading: false,
         failed: false,
         seq: 0,
-        isAdmin: false,
+        // Tryb widoku: 'admin' (wiersze pod nagłówkami odbiorców) |
+        // 'normal' (płaska lista, bez nazwisk odbiorców).
+        mode: 'normal',
         hasNextPage: false,
         type: 'all',
         openKeys: Object.create(null),
@@ -348,6 +351,14 @@
         const $sel = $('#workReceiver');
         if (!$sel.length) return;
 
+        // Filtr odbiorcy istnieje tylko w trybie administratora.
+        if (state.mode !== 'admin') {
+            $sel.html('');
+            $sel.val([]);
+            refreshPicker($sel);
+            return;
+        }
+
         const selected = ($sel.val() || []).map(String);
         const seen = Object.create(null);
         const list = [];
@@ -412,7 +423,7 @@
         }
 
         const shownCards = filterCards(state.cards, filters);
-        const blocks = groupAll(shownCards, state.isAdmin);
+        const blocks = groupAll(shownCards, state.mode === 'admin');
 
         let deviceRows = 0;
         let qty = 0;
@@ -439,7 +450,7 @@
         $list.empty();
 
         blocks.forEach(function (block) {
-            if (state.isAdmin) {
+            if (state.mode === 'admin') {
                 $list.append(renderTemplate('workGroupHead', {
                     receiverName: block.name,
                     commissionCountLabel: commissionCountLabel(block.count),
@@ -551,7 +562,7 @@
             }
 
             state.cards = res.commissions.map(prepareCard);
-            state.isAdmin = !!(res.scope && res.scope.isAdmin === true);
+            state.mode = (res.scope && res.scope.mode === 'admin') ? 'admin' : 'normal';
             state.hasNextPage = !!res.hasNextPage;
             state.loaded = true;
             state.failed = false;

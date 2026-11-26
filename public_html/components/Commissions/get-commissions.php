@@ -23,7 +23,14 @@
  *   - BEZ JOIN commission__receivers — join gubił zlecenia bez odbiorcy
  *     i duplikował wiersze. Używamy EXISTS (owner scope + filtr odbiorców).
  *   - non-admin widzi TYLKO swoje zlecenia: created_by = uid LUB jest
- *     odbiorcą. Admin widzi wszystko.
+ *     odbiorcą.
+ *   - admin ma DWA TRYBY (przełącznik w nagłówku strony):
+ *       • „admin"   — widzi wszystkie zlecenia wszystkich osób;
+ *       • „normalny" — widzi tylko własne (jak zwykły użytkownik).
+ *     Tryb trzymamy w SESJI (`$_SESSION['commissions_mode']`), a NIE
+ *     w requescie — to serdec decyduje o zakresie, więc klient nie może
+ *     poszerzyć swojego widoku. Zwykły użytkownik ZAWSZE widzi tylko
+ *     własne, niezależnie od trybu.
  *   - `counts` liczy zlecenia wg statusu z WSZYSTKIMI filtrami poza filtrem
  *     statusu (kafelki statusów).
  *
@@ -52,6 +59,14 @@ if (!$isAdmin && $currentUserId <= 0) {
     echo json_encode(['error' => 'Brak uprawnień.'], JSON_UNESCAPED_UNICODE);
     exit;
 }
+
+// --- tryb widoku ------------------------------------------------------------
+// Tryb jest stanem SESJI, nie requestu: klient nie może poszerzyć swojego
+// widoku jednym żądaniem. Zmienia go set-commissions-mode.php (tylko admin).
+$sessionMode = isset($_SESSION['commissions_mode']) ? (string)$_SESSION['commissions_mode'] : 'admin';
+$mode = ($isAdmin && $sessionMode === 'admin') ? 'admin' : 'normal';
+// restricted = zakres własny (created_by = ja LUB jestem odbiorcą).
+$restricted = ($mode === 'normal');
 
 $MsaDB = MsaDB::getInstance();
 
@@ -174,7 +189,9 @@ try {
     $commonConds = [];
 
     // --- owner scope -------------------------------------------------------
-    if (!$isAdmin) {
+    // Zakres zależy od trybu (patrz nagłówek pliku). Zwykły użytkownik
+    // zawsze ma zakres własny; admin w trybie „normalny" też.
+    if ($restricted) {
         $uid = (int)$currentUserId;
         $commonConds[] = "(cl.created_by = $uid"
             . " OR EXISTS (SELECT 1 FROM commission__receivers cr_scope"
@@ -687,7 +704,9 @@ try {
         'counts'      => $counts,
         'scope'       => [
             'isAdmin'    => (bool)$isAdmin,
-            'restricted' => !$isAdmin
+            'restricted' => $restricted,
+            // Tryb widoku: 'admin' = wszystkie zlecenia, 'normal' = tylko własne.
+            'mode'       => $mode
         ]
     ];
 

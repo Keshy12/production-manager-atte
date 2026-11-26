@@ -36,6 +36,11 @@ let commissionsSearchTimer = null;
 // Renderer historii.
 let commissionsHistoryRenderer = null;
 
+// Tryb widoku zleceń: 'admin' (wszystkie zlecenia) | 'normal' (tylko własne).
+// Startuje z markupu (serdec zna sesję), zmienia go przełącznik #modeSeg.
+// Zwykły użytkownik ZAWSZE ma tryb normalny — przełącznika nie ma.
+let commissionsMode = 'normal';
+
 // Czy zakładka historii już ustawiła domyślny zakres dat (90 dni)?
 let commissionsHistoryRangeReady = false;
 
@@ -96,9 +101,129 @@ $(document).ready(function () {
     applyDefaultFilters();
     attachFilterHandlers();
     createRenderers();
+    initMode();
     activatePane('open');
     loadHistoryBadge();
 });
+
+// =====================================================================
+// Tryb widoku (admin / normalny)
+// =====================================================================
+
+/**
+ * Odczyt trybu z paska #modeBar (serdec renderuje tu aktywny tryb sesji)
+ * i naniesienie go na UI.
+ */
+function initMode() {
+    const $bar = $('#modeBar');
+    const mode = $bar.length && $bar.attr('data-mode') === 'admin' ? 'admin' : 'normal';
+    applyModeToUi(mode);
+}
+
+/**
+ * Naniesienie trybu na UI:
+ *   • plakietka + tekst (stan wizualny: „wiesz, na co patrzysz"),
+ *   • przełącznik (stan aktywnego przycisku),
+ *   • filtry odbiorcy — widoczne TYLKO w trybie administratora.
+ */
+function applyModeToUi(mode) {
+    commissionsMode = (mode === 'admin') ? 'admin' : 'normal';
+
+    const $bar = $('#modeBar');
+    if (!$bar.length) return;
+
+    $bar.attr('data-mode', commissionsMode);
+
+    const adminMode = commissionsMode === 'admin';
+
+    $('#modeBadgeText').text(adminMode
+        ? ($bar.attr('data-label-admin') || '')
+        : ($bar.attr('data-label-normal') || ''));
+    $('#modeText').text(adminMode
+        ? ($bar.attr('data-text-admin') || '')
+        : ($bar.attr('data-text-normal') || ''));
+    $('#modeBadge .bi').attr('class', 'bi ' + (adminMode ? 'bi-shield-lock' : 'bi-person-check'));
+
+    $('#modeSeg [data-mode]').each(function () {
+        const on = $(this).attr('data-mode') === commissionsMode;
+        $(this).toggleClass('is-active', on).attr('aria-pressed', on ? 'true' : 'false');
+    });
+
+    // Filtr odbiorcy ma sens tylko w trybie administratora.
+    $('#workReceiverCell').toggleClass('d-none', !adminMode);
+    $('#userCell').toggleClass('d-none', !adminMode);
+
+    if (!adminMode) {
+        $('#workReceiver').val([]);
+        $('#user').val([]);
+        refreshPicker($('#workReceiver, #user'));
+    }
+}
+
+/**
+ * Zmiana trybu: najpierw zapis w sesji (serdec jest źródłem prawdy o
+ * zakresie danych), potem przeładowanie list — zakres zmienił się
+ * po stronie serwera.
+ */
+function setCommissionsMode(mode) {
+    const target = (mode === 'admin') ? 'admin' : 'normal';
+    if (target === commissionsMode) return;
+
+    let url = '';
+    try { url = COMPONENTS_PATH + '/Commissions/set-commissions-mode.php'; } catch (err) { url = ''; }
+    if (!url) return;
+
+    const $buttons = $('#modeSeg [data-mode]');
+    $buttons.prop('disabled', true);
+
+    $.ajax({
+        type: 'POST',
+        url: url,
+        dataType: 'json',
+        data: { mode: target }
+    })
+    .done(function (res) {
+        if (!res || !res.success) {
+            if (typeof setAlert === 'function') {
+                setAlert((res && res.error) || 'Nie udało się zmienić trybu widoku.', 'danger');
+            }
+            return;
+        }
+        applyModeToUi(res.mode);
+        reloadAfterModeChange();
+    })
+    .fail(function (xhr) {
+        if (typeof setAlert === 'function') {
+            const msg = (xhr && xhr.responseJSON && xhr.responseJSON.error)
+                || 'Nie udało się zmienić trybu widoku.';
+            setAlert(msg, 'danger');
+        }
+    })
+    .always(function () {
+        $buttons.prop('disabled', false);
+    });
+}
+
+/**
+ * Po zmianie trybu ładujemy obie zakładki (w „Do wykonania" zmienia się
+ * też grupowanie: z nagłówkami odbiorców na płaską listę).
+ */
+function reloadAfterModeChange() {
+    if (window.CommissionsWork) {
+        window.CommissionsWork.reload();
+    }
+    if (commissionsHistoryRenderer) {
+        commissionsHistoryRenderer.resetToFirstPage();
+        commissionsHistoryRenderer.render();
+    }
+}
+
+// Publiczne API trybu — czyta je commissions-view-renderer.js (filtr
+// odbiorcy w historii).
+window.CommissionsMode = {
+    get: function () { return commissionsMode; },
+    isAdmin: function () { return commissionsMode === 'admin'; }
+};
 
 /**
  * Utworzenie renderera historii.
@@ -670,6 +795,11 @@ function attachFilterHandlers() {
     $('#commissionsTabs').on('shown.bs.tab', 'a[data-toggle="tab"]', function (e) {
         const key = (e.target.id === 'historyTabLink') ? 'history' : 'open';
         activatePane(key);
+    });
+
+    // --- Przełącznik trybu widoku ---------------------------------------
+    $('#modeSeg').on('click', '[data-mode]', function () {
+        setCommissionsMode($(this).attr('data-mode'));
     });
 
     // --- Kafelki statusów historii = filtr statusów ---------------------

@@ -56,6 +56,14 @@ $users_submag = $MsaDB -> readIdName('user', 'user_id', 'sub_magazine_id');
 $currentUser = isset($_SESSION['user_id']) ? $_SESSION['user_id'] : "";
 $isAdmin = isset($_SESSION['isAdmin']) && $_SESSION['isAdmin'] === true;
 
+// Tryb widoku zleceń: 'admin' (wszystkie zlecenia) | 'normal' (tylko własne).
+// Admin przełącza tryb przełącznikiem w pasku trybu poniżej; zwykły
+// użytkownik ZAWSZE ma tryb normalny. Tryb trzyma sesja (patrz
+// set-commissions-mode.php), więc to serdec decyduje o zakresie danych.
+$viewMode = ($isAdmin && (($_SESSION['commissions_mode'] ?? 'admin') === 'admin'))
+    ? 'admin'
+    : 'normal';
+
 $submagazine_list = $MsaDB -> readIdName("magazine__list", "sub_magazine_id", "sub_magazine_name", "ORDER BY type_id ASC");
 
 $baseUrl = 'http://' . BASEURL;
@@ -115,12 +123,38 @@ $paginationRenderer = new PaginationRenderer($currentPage, $totalItems, $itemsPe
         </div>
     </header>
 
-    <?php if (!$isAdmin): ?>
-        <div class="cx-scope-note" role="note">
-            <i class="bi bi-person-check" aria-hidden="true"></i>
-            <span>Widzisz tylko zlecenia utworzone przez siebie lub zlecone dla Ciebie.</span>
-        </div>
-    <?php endif; ?>
+    <!-- ===== Tryb widoku — dotyczy OBU zakładek =====
+         Wspólny pasek nad zakładkami: widać, czy patrzysz na zlecenia
+         wszystkich osób, czy tylko na własne. Admin przełącza tryb
+         (przełącznik po prawej); zwykły użytkownik zawsze ma tryb
+         normalny i nie widzi przełącznika. -->
+    <div class="cx-mode" id="modeBar" data-mode="<?= $viewMode ?>"
+         data-label-admin="Tryb administratora"
+         data-text-admin="Widzisz zlecenia wszystkich osób — w obu zakładkach."
+         data-label-normal="Tryb normalny"
+         data-text-normal="Widzisz tylko zlecenia utworzone przez siebie lub zlecone dla Ciebie.">
+        <span class="cx-mode-badge">
+            <i class="bi <?= $viewMode === 'admin' ? 'bi-shield-lock' : 'bi-person-check' ?>" aria-hidden="true"></i>
+            <span id="modeBadgeText">
+                <?= $viewMode === 'admin' ? 'Tryb administratora' : ($isAdmin ? 'Tryb normalny' : 'Twoje zlecenia') ?>
+            </span>
+        </span>
+        <span class="cx-mode-text" id="modeText">
+            <?= $viewMode === 'admin'
+                ? 'Widzisz zlecenia wszystkich osób — w obu zakładkach.'
+                : 'Widzisz tylko zlecenia utworzone przez siebie lub zlecone dla Ciebie.' ?>
+        </span>
+        <?php if ($isAdmin): ?>
+            <div class="rx-seg cx-mode-seg" role="group" aria-label="Tryb widoku zleceń" id="modeSeg">
+                <button type="button" data-mode="admin"
+                        class="<?= $viewMode === 'admin' ? 'is-active' : '' ?>"
+                        aria-pressed="<?= $viewMode === 'admin' ? 'true' : 'false' ?>">Administrator</button>
+                <button type="button" data-mode="normal"
+                        class="<?= $viewMode === 'normal' ? 'is-active' : '' ?>"
+                        aria-pressed="<?= $viewMode === 'normal' ? 'true' : 'false' ?>">Normalny</button>
+            </div>
+        <?php endif; ?>
+    </div>
 
     <!-- Alerty: #ajaxResult pisze JS stron, #alertContainer — globalne setAlert() -->
     <div id="ajaxResult" class="cx-ajax-result" aria-live="polite"></div>
@@ -184,7 +218,8 @@ $paginationRenderer = new PaginationRenderer($currentPage, $totalItems, $itemsPe
 
                 <!-- AGENTS.md: data-width="100%" + data-container na komórce + min-width: 0 (.rx-tool) -->
                 <?php if ($isAdmin): ?>
-                    <div class="rx-tool" id="workReceiverCell">
+                    <!-- Filtr odbiorcy — tylko w trybie administratora. -->
+                    <div class="rx-tool<?= $viewMode === 'admin' ? '' : ' d-none' ?>" id="workReceiverCell">
                         <select id="workReceiver" class="selectpicker" multiple data-live-search="true"
                                 data-actions-box="true" data-selected-text-format="count > 1"
                                 data-title="Odbiorca" data-style="rx-picker-btn" aria-label="Odbiorca"
@@ -227,18 +262,14 @@ $paginationRenderer = new PaginationRenderer($currentPage, $totalItems, $itemsPe
         <!-- ===== Zakładka: Historia ===== -->
         <div class="tab-pane fade" id="historyPane" role="tabpanel" aria-labelledby="historyTabLink">
 
-            <!-- Pasek filtrów historii (po stronie serwera). Ids bez zmian —
-                 czytają je commissions-view-main.js, -cancel.js i -edit.js. -->
-            <div class="rx-toolbar cx-toolbar" role="search">
-                <div class="cx-cell" id="typeSegCell">
-                    <div class="rx-seg" role="group" aria-label="Typ zlecenia" id="typeSeg">
-                        <button type="button" data-type="all" class="is-active" aria-pressed="true">Wszystkie</button>
-                        <button type="button" data-type="sku" aria-pressed="false">SKU</button>
-                        <button type="button" data-type="tht" aria-pressed="false">THT</button>
-                        <button type="button" data-type="smd" aria-pressed="false">SMD</button>
-                    </div>
-                </div>
-
+            <!-- Pasek filtrów historii — DWA POZIOMY (po stronie serwera).
+                 Poziom 1: to, czego używa się na co dzień — wyszukiwarka,
+                 typ urządzenia, zakres dat.
+                 Poziom 2: filtry precyzyjne — urządzenie, laminat/wersja,
+                 odbiorca (tylko w trybie administratora).
+                 Identyfikatory bez zmian — czytają je commissions-view-main.js,
+                 -cancel.js i -edit.js. -->
+            <div class="rx-toolbar cx-toolbar cx-toolbar--main" role="search" aria-label="Filtry historii zleceń">
                 <div class="cx-cell cx-cell--search" id="searchCell">
                     <div class="rx-search">
                         <i class="bi bi-search" aria-hidden="true"></i>
@@ -248,62 +279,13 @@ $paginationRenderer = new PaginationRenderer($currentPage, $totalItems, $itemsPe
                     </div>
                 </div>
 
-                <!-- AGENTS.md: data-width="100%" + data-container na komórce + min-width: 0 -->
-                <div class="rx-tool cx-tool--device" id="deviceCell">
-                    <select id="list__device" class="selectpicker" data-live-search="true"
-                            data-title="Urządzenie" data-style="rx-picker-btn" aria-label="Urządzenie"
-                            data-width="100%" data-container="#deviceCell" disabled></select>
-                </div>
-
-                <div class="rx-tool cx-tool--small" id="laminateCell">
-                    <select id="laminate" class="selectpicker" data-title="Laminat" data-style="rx-picker-btn"
-                            aria-label="Laminat" data-width="100%" data-container="#laminateCell" disabled></select>
-                </div>
-
-                <div class="rx-tool cx-tool--small" id="versionCell">
-                    <select id="version" class="selectpicker" data-title="Wersja" data-style="rx-picker-btn"
-                            aria-label="Wersja" data-width="100%" data-container="#versionCell" disabled></select>
-                </div>
-
-                <!-- Powierzchnia zgodności: #transferFrom / #transferTo / #priority czytają inne
-                     skrypty (cancel/edit), więc zostają w DOM — ale są zawsze ukryte. -->
-                <div class="rx-tool d-none" id="fromCell">
-                    <select id="transferFrom" class="selectpicker" data-live-search="true"
-                            data-title="Z magazynu" data-style="rx-picker-btn" aria-label="Z magazynu"
-                            data-width="100%" data-container="#fromCell">
-                        <?= $selectRenderer -> renderArraySelect($submagazine_list) ?>
-                    </select>
-                </div>
-
-                <div class="rx-tool d-none" id="toCell">
-                    <select id="transferTo" class="selectpicker" data-live-search="true"
-                            data-title="Do magazynu" data-style="rx-picker-btn" aria-label="Do magazynu"
-                            data-width="100%" data-container="#toCell">
-                        <?= $selectRenderer -> renderArraySelect($submagazine_list) ?>
-                    </select>
-                </div>
-
-                <div class="rx-tool" id="userCell">
-                    <select id="user" class="selectpicker" multiple data-live-search="true"
-                            data-actions-box="true" data-selected-text-format="count > 1"
-                            data-title="Zlecono dla" data-style="rx-picker-btn" aria-label="Zlecono dla"
-                            data-hide-disabled="true" data-width="100%" data-container="#userCell">
-                        <?php foreach($users_name as $id => $name) {
-                            $surname = $users_surname[$id];
-                            $submag = $users_submag[$id];
-                            echo "<option data-submag-id=\"$submag\" value=\"$id\">".$name." ".$surname."</option>";
-                        }  ?>
-                    </select>
-                </div>
-
-                <!-- Powierzchnia zgodności (patrz wyżej) — zawsze ukryta. -->
-                <div class="rx-tool d-none" id="priorityCell">
-                    <select id="priority" class="selectpicker" multiple
-                            data-actions-box="true" data-selected-text-format="count > 1"
-                            data-title="Priorytet" data-style="rx-picker-btn" aria-label="Priorytet"
-                            data-width="100%" data-container="#priorityCell">
-                        <?= $selectRenderer -> renderArraySelect($list__priority) ?>
-                    </select>
+                <div class="cx-cell" id="typeSegCell">
+                    <div class="rx-seg" role="group" aria-label="Typ zlecenia" id="typeSeg">
+                        <button type="button" data-type="all" class="is-active" aria-pressed="true">Wszystkie</button>
+                        <button type="button" data-type="sku" aria-pressed="false">SKU</button>
+                        <button type="button" data-type="tht" aria-pressed="false">THT</button>
+                        <button type="button" data-type="smd" aria-pressed="false">SMD</button>
+                    </div>
                 </div>
 
                 <div class="cx-cell" id="dateRangeCell">
@@ -336,6 +318,74 @@ $paginationRenderer = new PaginationRenderer($currentPage, $totalItems, $itemsPe
                         <i class="bi bi-arrow-clockwise rx-spin-icon"></i>
                         <span class="d-none d-sm-inline">Odśwież</span>
                     </button>
+                </div>
+            </div>
+
+            <!-- Poziom 2: filtry precyzyjne. -->
+            <div class="rx-toolbar cx-toolbar cx-toolbar--sub" role="search" aria-label="Filtry szczegółowe historii">
+                <span class="cx-toolbar-label">Precyzyjne filtry</span>
+
+                <!-- AGENTS.md: data-width="100%" + data-container na komórce + min-width: 0 -->
+                <div class="rx-tool cx-tool--device" id="deviceCell">
+                    <select id="list__device" class="selectpicker" data-live-search="true"
+                            data-title="Urządzenie" data-style="rx-picker-btn" aria-label="Urządzenie"
+                            data-width="100%" data-container="#deviceCell" disabled></select>
+                </div>
+
+                <div class="rx-tool cx-tool--small" id="laminateCell">
+                    <select id="laminate" class="selectpicker" data-title="Laminat" data-style="rx-picker-btn"
+                            aria-label="Laminat" data-width="100%" data-container="#laminateCell" disabled></select>
+                </div>
+
+                <div class="rx-tool cx-tool--small" id="versionCell">
+                    <select id="version" class="selectpicker" data-title="Wersja" data-style="rx-picker-btn"
+                            aria-label="Wersja" data-width="100%" data-container="#versionCell" disabled></select>
+                </div>
+
+                <!-- Odbiorca — widoczny TYLKO w trybie administratora
+                     (JS przełącza #userCell przy zmianie trybu). W trybie
+                     normalnym zlecenia i tak są ograniczone do własnych, więc
+                     filtr odbiorcy niczego by nie zawęził. Element zostaje
+                     w DOM, bo czytają go commissions-view-cancel.js
+                     i -edit.js. -->
+                <div class="rx-tool cx-tool--receiver<?= $viewMode === 'admin' ? '' : ' d-none' ?>" id="userCell">
+                    <select id="user" class="selectpicker" multiple data-live-search="true"
+                            data-actions-box="true" data-selected-text-format="count > 1"
+                            data-title="Zlecono dla" data-style="rx-picker-btn" aria-label="Zlecono dla"
+                            data-hide-disabled="true" data-width="100%" data-container="#userCell">
+                        <?php foreach($users_name as $id => $name) {
+                            $surname = $users_surname[$id];
+                            $submag = $users_submag[$id];
+                            echo "<option data-submag-id=\"$submag\" value=\"$id\">".$name." ".$surname."</option>";
+                        }  ?>
+                    </select>
+                </div>
+
+                <!-- Powierzchnia zgodności: #transferFrom / #transferTo / #priority czytają inne
+                     skrypty (cancel/edit), więc zostają w DOM — ale są zawsze ukryte. -->
+                <div class="rx-tool d-none" id="fromCell">
+                    <select id="transferFrom" class="selectpicker" data-live-search="true"
+                            data-title="Z magazynu" data-style="rx-picker-btn" aria-label="Z magazynu"
+                            data-width="100%" data-container="#fromCell">
+                        <?= $selectRenderer -> renderArraySelect($submagazine_list) ?>
+                    </select>
+                </div>
+
+                <div class="rx-tool d-none" id="toCell">
+                    <select id="transferTo" class="selectpicker" data-live-search="true"
+                            data-title="Do magazynu" data-style="rx-picker-btn" aria-label="Do magazynu"
+                            data-width="100%" data-container="#toCell">
+                        <?= $selectRenderer -> renderArraySelect($submagazine_list) ?>
+                    </select>
+                </div>
+
+                <div class="rx-tool d-none" id="priorityCell">
+                    <select id="priority" class="selectpicker" multiple
+                            data-actions-box="true" data-selected-text-format="count > 1"
+                            data-title="Priorytet" data-style="rx-picker-btn" aria-label="Priorytet"
+                            data-width="100%" data-container="#priorityCell">
+                        <?= $selectRenderer -> renderArraySelect($list__priority) ?>
+                    </select>
                 </div>
             </div>
 

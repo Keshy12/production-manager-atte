@@ -20,21 +20,83 @@
 
 .cx-page .cx-head-links { display: flex; flex-wrap: wrap; gap: .4rem; }
 
-.cx-page .cx-scope-note {
+
+/* ---- Pasek trybu widoku (administrator / normalny) ------------------- */
+
+/* Dwa wyraźnie różne tony: indygo = widok administratora (wszystkie osoby),
+   szary = widok normalny (tylko własne zlecenia). Kolor ma być inny niż
+   akcent niebieski oraz bursztyn/czerwień z rampy priorytetów. */
+.cx-page .cx-mode {
+    --cx-m-ink: #4a5562;
+    --cx-m-soft: #eef1f5;
+    --cx-m-line: #d5dbe3;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: .5rem;
+    gap: .4rem .75rem;
     margin: 0 0 1rem;
-    padding: .5rem .8rem;
-    border: 1px solid var(--rx-line);
-    border-left: 3px solid var(--rx-accent);
-    border-radius: .4rem;
-    background: var(--rx-accent-soft);
-    color: var(--rx-ink-2);
-    font-size: .82rem;
-    line-height: 1.35;
+    padding: .4rem .6rem;
+    border: 1px solid var(--cx-m-line);
+    border-left: 4px solid var(--cx-m-ink);
+    border-radius: var(--rx-radius);
+    background: var(--cx-m-soft);
+    transition: background-color .15s ease, border-color .15s ease;
 }
-.cx-page .cx-scope-note .bi { color: var(--rx-accent); flex-shrink: 0; }
+.cx-page .cx-mode[data-mode="admin"] {
+    --cx-m-ink: #4b3fb0;
+    --cx-m-soft: #f1effc;
+    --cx-m-line: #cfc9f1;
+}
+
+.cx-page .cx-mode-badge {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    height: 1.75rem;
+    padding: 0 .65rem;
+    border-radius: .4rem;
+    background: #fff;
+    border: 1px solid var(--cx-m-line);
+    color: var(--cx-m-ink);
+    font-size: .78rem;
+    font-weight: 700;
+    letter-spacing: .04em;
+    line-height: 1;
+    white-space: nowrap;
+}
+.cx-page .cx-mode-badge .bi { font-size: .95rem; line-height: 1; }
+
+.cx-page .cx-mode-text {
+    flex: 1 1 14rem;
+    min-width: 0;
+    font-size: .82rem;
+    font-weight: 400;
+    line-height: 1.35;
+    color: var(--rx-muted);
+    overflow-wrap: anywhere;
+}
+
+/* Przełącznik trybu: do prawej krawędzi, ta sama wysokość co plakietka. */
+.cx-page .cx-mode-seg {
+    flex: 0 0 auto;
+    margin-left: auto;
+    height: 1.75rem;
+    border-color: var(--cx-m-line);
+}
+.cx-page .cx-mode-seg button { min-width: 6.5rem; padding: 0 .8rem; }
+.cx-page .cx-mode-seg button:hover { background: var(--cx-m-soft); }
+.cx-page .cx-mode-seg button:focus { box-shadow: 0 0 0 .2rem rgba(75, 63, 176, .22); }
+.cx-page .cx-mode-seg button.is-active,
+.cx-page .cx-mode-seg button.is-active:hover { background: var(--cx-m-ink); color: #fff; }
+
+@media (max-width: 767.98px) {
+    .cx-page .cx-mode { flex-direction: column; align-items: stretch; }
+    .cx-page .cx-mode-badge { align-self: flex-start; }
+    .cx-page .cx-mode-text { flex: 0 0 auto; }
+    .cx-page .cx-mode-seg { display: flex; width: 100%; margin-left: 0; }
+    .cx-page .cx-mode-seg button { flex: 1 1 0; }
+}
 
 /* Host alertów JS (#ajaxResult): pusty nie zajmuje miejsca. */
 .cx-page .cx-ajax-result:empty { display: none; }
@@ -130,6 +192,43 @@
    laminat i wersja to krótkie wartości. */
 .cx-page .cx-tool--device { flex: 1 1 16rem; max-width: 22rem; }
 .cx-page .cx-tool--small  { flex: 0 1 8rem; }
+.cx-page .cx-tool--receiver { flex: 0 1 14rem; }
+
+/* Wiersz 1 (codzienne filtry): styl domowy .rx-toolbar bez zmian; szukajka
+   rośnie i dominuje, wszystko wyśrodkowane w pionie. */
+.cx-page .cx-toolbar--main { align-items: center; }
+.cx-page .cx-toolbar--main .cx-cell--search { flex: 3 1 18rem; }
+
+/* Wiersz 2 (precyzyjne filtry): wyraźnie drugorzędny — jaśniejsze tło i
+   ramka, bez cienia, ciaśniej pod wierszem 1. */
+.cx-page .cx-toolbar--sub {
+    margin-top: .35rem;
+    padding: .35rem .5rem;
+    gap: .4rem;
+    background: var(--rx-canvas);
+    border-color: var(--rx-line-soft);
+    box-shadow: none;
+}
+.cx-page .cx-toolbar-label {
+    flex: 0 0 auto;
+    margin: 0 .25rem 0 .1rem;
+    font-size: .72rem;
+    font-weight: 600;
+    letter-spacing: .08em;
+    line-height: 1;
+    text-transform: uppercase;
+    color: var(--rx-faint);
+    white-space: nowrap;
+    user-select: none;
+}
+/* Pickery w wierszu 2 odrobinę niższe niż domowe --rx-ctl-h. */
+.cx-page .cx-toolbar--sub .rx-picker-btn {
+    height: calc(var(--rx-ctl-h) - .25rem);
+    padding-top: .15rem;
+    padding-bottom: .15rem;
+    font-size: .8125rem;
+}
+.cx-page .cx-toolbar--sub .rx-tool[hidden] { display: none !important; }
 
 .cx-page .cx-group-toggle { min-height: 0; margin: 0 .25rem 0 0; white-space: nowrap; }
 .cx-page .cx-group-toggle .custom-control-label {
@@ -147,6 +246,8 @@
     .cx-page .cx-toolbar .cx-tool--device,
     .cx-page .cx-toolbar .cx-tool--small { flex: 1 1 100%; max-width: none; }
     .cx-page .cx-toolbar .rx-toolbar-end { width: 100%; justify-content: space-between; }
+    .cx-page .cx-toolbar .cx-tool--receiver { flex: 1 1 100%; max-width: none; }
+    .cx-page .cx-toolbar--sub .cx-toolbar-label { flex: 1 1 100%; margin: 0 0 .1rem .1rem; }
 }
 
 
@@ -695,6 +796,7 @@
 
 @media (prefers-reduced-motion: reduce) {
     .cx-page .cx-wd-row,
+    .cx-page .cx-mode,
     .cx-page .cx-wd-chevron .bi,
     .cx-page .cx-hrow-toggle .bi { transition: none; }
 }

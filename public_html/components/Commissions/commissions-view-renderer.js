@@ -42,7 +42,8 @@
  *
  * Odpowiedź:
  *   { commissions: [...], totalCount, hasNextPage, currentPage,
- *     counts: {active,completed,returned,cancelled}, scope: {isAdmin,restricted} }
+ *     counts: {active,completed,returned,cancelled},
+ *     scope: {isAdmin, restricted, mode: 'admin'|'normal'} }
  */
 
 // ---- Stałe strony -------------------------------------------------------
@@ -158,7 +159,7 @@ class CommissionsRenderer {
         this.pendingReload = false;
         this.requestSeq = 0;
         this.counts = { active: 0, completed: 0, returned: 0, cancelled: 0 };
-        this.scope = { isAdmin: false, restricted: false };
+        this.scope = { isAdmin: false, restricted: false, mode: 'normal' };
         this.endpoint = this.resolveEndpoint();
         this.templates = {};
 
@@ -384,7 +385,7 @@ class CommissionsRenderer {
             device_id: this.readInt('#list__device'),
             laminate_id: this.readInt('#laminate'),
             version: this.readVersion(),
-            receivers: this.readIntList('#user'),
+            receivers: this.readReceivers(),
             search: this.config.sendSearch === false ? '' : String($('#search').val() || '').trim(),
             page: this.currentPage,
             items_per_page: this.itemsPerPage
@@ -450,6 +451,18 @@ class CommissionsRenderer {
         return this.readMulti(selector)
             .map((v) => parseInt(v, 10))
             .filter((v) => !isNaN(v));
+    }
+
+    /**
+     * Filtr odbiorców ma sens TYLKO w trybie administratora — w trybie
+     * normalnym zlecenia są i tak ograniczone do własnych, więc wysyłanie
+     * filtru tylko by zawęziło listę o nic.
+     */
+    readReceivers() {
+        if (this.config.sendReceivers === false) return [];
+        const mode = window.CommissionsMode;
+        if (!mode || typeof mode.isAdmin !== 'function' || !mode.isAdmin()) return [];
+        return this.readIntList('#user');
     }
 
     readInt(selector) {
