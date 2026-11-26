@@ -136,9 +136,14 @@ function applyModeToUi(mode) {
 
     const adminMode = commissionsMode === 'admin';
 
-    $('#modeBadgeText').text(adminMode
-        ? ($bar.attr('data-label-admin') || '')
-        : ($bar.attr('data-label-normal') || ''));
+    // Nagłówek zmienia się TYLKO u administratora (on przełącza tryb).
+    // Zwykły użytkownik zawsze widzi „Twoje zlecenia" — bez słowa „tryb".
+    const isAdminUser = $bar.attr('data-is-admin') !== '0';
+    $('#modeBadgeText').text(isAdminUser
+        ? (adminMode
+            ? ($bar.attr('data-label-admin') || '')
+            : ($bar.attr('data-label-normal') || ''))
+        : ($bar.attr('data-label-user') || ''));
     $('#modeText').text(adminMode
         ? ($bar.attr('data-text-admin') || '')
         : ($bar.attr('data-text-normal') || ''));

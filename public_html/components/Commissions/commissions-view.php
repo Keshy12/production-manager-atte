@@ -129,10 +129,12 @@ $paginationRenderer = new PaginationRenderer($currentPage, $totalItems, $itemsPe
          (przełącznik po prawej); zwykły użytkownik zawsze ma tryb
          normalny i nie widzi przełącznika. -->
     <div class="cx-mode" id="modeBar" data-mode="<?= $viewMode ?>"
+         data-is-admin="<?= $isAdmin ? '1' : '0' ?>"
          data-label-admin="Tryb administratora"
          data-text-admin="Widzisz zlecenia wszystkich osób — w obu zakładkach."
          data-label-normal="Tryb normalny"
-         data-text-normal="Widzisz tylko zlecenia utworzone przez siebie lub zlecone dla Ciebie.">
+         data-text-normal="Widzisz tylko zlecenia utworzone przez siebie lub zlecone dla Ciebie."
+         data-label-user="Twoje zlecenia">
         <span class="cx-mode-badge">
             <i class="bi <?= $viewMode === 'admin' ? 'bi-shield-lock' : 'bi-person-check' ?>" aria-hidden="true"></i>
             <span id="modeBadgeText">
