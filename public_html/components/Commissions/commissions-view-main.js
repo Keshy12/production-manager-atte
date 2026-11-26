@@ -37,9 +37,11 @@ let commissionsSearchTimer = null;
 let commissionsHistoryRenderer = null;
 
 // Tryb widoku zleceń: 'admin' (wszystkie zlecenia) | 'normal' (tylko własne).
-// Startuje z markupu (serdec zna sesję), zmienia go przełącznik #modeSeg.
-// Zwykły użytkownik ZAWSZE ma tryb normalny — przełącznika nie ma.
-let commissionsMode = 'normal';
+// Ustawia go WSPÓLNY komponent (assets/layout/view-mode.js) — ten sam dla
+// wszystkich stron. Strona słucha zdarzenia 'viewmode:change'.
+let commissionsMode = (window.ViewMode && typeof window.ViewMode.get === 'function')
+    ? window.ViewMode.get()
+    : 'normal';
 
 // Czy zakładka historii już ustawiła domyślny zakres dat (90 dni)?
 let commissionsHistoryRangeReady = false;
@@ -101,7 +103,7 @@ $(document).ready(function () {
     applyDefaultFilters();
     attachFilterHandlers();
     createRenderers();
-    initMode();
+    applyModeToUi(commissionsMode);
     activatePane('open');
     loadHistoryBadge();
 });
@@ -111,50 +113,17 @@ $(document).ready(function () {
 // =====================================================================
 
 /**
- * Odczyt trybu z paska #modeBar (serdec renderuje tu aktywny tryb sesji)
- * i naniesienie go na UI.
- */
-function initMode() {
-    const $bar = $('#modeBar');
-    const mode = $bar.length && $bar.attr('data-mode') === 'admin' ? 'admin' : 'normal';
-    applyModeToUi(mode);
-}
-
-/**
- * Naniesienie trybu na UI:
- *   • plakietka + tekst (stan wizualny: „wiesz, na co patrzysz"),
- *   • przełącznik (stan aktywnego przycisku),
- *   • filtry odbiorcy — widoczne TYLKO w trybie administratora.
+ * Naniesienie trybu na UI strony:
+ *   • filtr odbiorcy — widoczny TYLKO w trybie administratora,
+ *   • w trybie normalnym filtr jest czyszczony (i tak nic by nie zawęził).
+ *
+ * Sam pasek trybu renderuje wspólny komponent w layoutzie.
  */
 function applyModeToUi(mode) {
     commissionsMode = (mode === 'admin') ? 'admin' : 'normal';
 
-    const $bar = $('#modeBar');
-    if (!$bar.length) return;
-
-    $bar.attr('data-mode', commissionsMode);
-
     const adminMode = commissionsMode === 'admin';
 
-    // Nagłówek zmienia się TYLKO u administratora (on przełącza tryb).
-    // Zwykły użytkownik zawsze widzi „Twoje zlecenia" — bez słowa „tryb".
-    const isAdminUser = $bar.attr('data-is-admin') !== '0';
-    $('#modeBadgeText').text(isAdminUser
-        ? (adminMode
-            ? ($bar.attr('data-label-admin') || '')
-            : ($bar.attr('data-label-normal') || ''))
-        : ($bar.attr('data-label-user') || ''));
-    $('#modeText').text(adminMode
-        ? ($bar.attr('data-text-admin') || '')
-        : ($bar.attr('data-text-normal') || ''));
-    $('#modeBadge .bi').attr('class', 'bi ' + (adminMode ? 'bi-shield-lock' : 'bi-person-check'));
-
-    $('#modeSeg [data-mode]').each(function () {
-        const on = $(this).attr('data-mode') === commissionsMode;
-        $(this).toggleClass('is-active', on).attr('aria-pressed', on ? 'true' : 'false');
-    });
-
-    // Filtr odbiorcy ma sens tylko w trybie administratora.
     $('#workReceiverCell').toggleClass('d-none', !adminMode);
     $('#userCell').toggleClass('d-none', !adminMode);
 
@@ -166,54 +135,14 @@ function applyModeToUi(mode) {
 }
 
 /**
- * Zmiana trybu: najpierw zapis w sesji (serdec jest źródłem prawdy o
- * zakresie danych), potem przeładowanie list — zakres zmienił się
- * po stronie serwera.
+ * Zmiana trybu (wspólny komponent) → przebudowa obu list: zakres danych
+ * zmienił się po stronie serwera, a w „Do wykonania" zmienia się też
+ * grupowanie (z nagłówkami odbiorców na płaską listę).
  */
-function setCommissionsMode(mode) {
-    const target = (mode === 'admin') ? 'admin' : 'normal';
-    if (target === commissionsMode) return;
+$(document).on('viewmode:change', function (e) {
+    const mode = (e.detail && e.detail.mode) || 'normal';
+    applyModeToUi(mode);
 
-    let url = '';
-    try { url = COMPONENTS_PATH + '/Commissions/set-commissions-mode.php'; } catch (err) { url = ''; }
-    if (!url) return;
-
-    const $buttons = $('#modeSeg [data-mode]');
-    $buttons.prop('disabled', true);
-
-    $.ajax({
-        type: 'POST',
-        url: url,
-        dataType: 'json',
-        data: { mode: target }
-    })
-    .done(function (res) {
-        if (!res || !res.success) {
-            if (typeof setAlert === 'function') {
-                setAlert((res && res.error) || 'Nie udało się zmienić trybu widoku.', 'danger');
-            }
-            return;
-        }
-        applyModeToUi(res.mode);
-        reloadAfterModeChange();
-    })
-    .fail(function (xhr) {
-        if (typeof setAlert === 'function') {
-            const msg = (xhr && xhr.responseJSON && xhr.responseJSON.error)
-                || 'Nie udało się zmienić trybu widoku.';
-            setAlert(msg, 'danger');
-        }
-    })
-    .always(function () {
-        $buttons.prop('disabled', false);
-    });
-}
-
-/**
- * Po zmianie trybu ładujemy obie zakładki (w „Do wykonania" zmienia się
- * też grupowanie: z nagłówkami odbiorców na płaską listę).
- */
-function reloadAfterModeChange() {
     if (window.CommissionsWork) {
         window.CommissionsWork.reload();
     }
@@ -221,7 +150,7 @@ function reloadAfterModeChange() {
         commissionsHistoryRenderer.resetToFirstPage();
         commissionsHistoryRenderer.render();
     }
-}
+});
 
 // Publiczne API trybu — czyta je commissions-view-renderer.js (filtr
 // odbiorcy w historii).
@@ -800,11 +729,6 @@ function attachFilterHandlers() {
     $('#commissionsTabs').on('shown.bs.tab', 'a[data-toggle="tab"]', function (e) {
         const key = (e.target.id === 'historyTabLink') ? 'history' : 'open';
         activatePane(key);
-    });
-
-    // --- Przełącznik trybu widoku ---------------------------------------
-    $('#modeSeg').on('click', '[data-mode]', function () {
-        setCommissionsMode($(this).attr('data-mode'));
     });
 
     // --- Kafelki statusów historii = filtr statusów ---------------------

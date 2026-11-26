@@ -57,12 +57,9 @@ $currentUser = isset($_SESSION['user_id']) ? $_SESSION['user_id'] : "";
 $isAdmin = isset($_SESSION['isAdmin']) && $_SESSION['isAdmin'] === true;
 
 // Tryb widoku zleceń: 'admin' (wszystkie zlecenia) | 'normal' (tylko własne).
-// Admin przełącza tryb przełącznikiem w pasku trybu poniżej; zwykły
-// użytkownik ZAWSZE ma tryb normalny. Tryb trzyma sesja (patrz
-// set-commissions-mode.php), więc to serdec decyduje o zakresie danych.
-$viewMode = ($isAdmin && (($_SESSION['commissions_mode'] ?? 'admin') === 'admin'))
-    ? 'admin'
-    : 'normal';
+// Tryb trzyma sesja (Atte\Utils\ViewMode) i dotyczy CAŁEJ aplikacji —
+// wspólny pasek trybu renderuje layout, a przełącznik jest w nim.
+$viewMode = \Atte\Utils\ViewMode::effectiveMode();
 
 $submagazine_list = $MsaDB -> readIdName("magazine__list", "sub_magazine_id", "sub_magazine_name", "ORDER BY type_id ASC");
 
@@ -122,41 +119,6 @@ $paginationRenderer = new PaginationRenderer($currentPage, $totalItems, $itemsPe
             </a>
         </div>
     </header>
-
-    <!-- ===== Tryb widoku — dotyczy OBU zakładek =====
-         Wspólny pasek nad zakładkami: widać, czy patrzysz na zlecenia
-         wszystkich osób, czy tylko na własne. Admin przełącza tryb
-         (przełącznik po prawej); zwykły użytkownik zawsze ma tryb
-         normalny i nie widzi przełącznika. -->
-    <div class="cx-mode" id="modeBar" data-mode="<?= $viewMode ?>"
-         data-is-admin="<?= $isAdmin ? '1' : '0' ?>"
-         data-label-admin="Tryb administratora"
-         data-text-admin="Widzisz zlecenia wszystkich osób — w obu zakładkach."
-         data-label-normal="Tryb normalny"
-         data-text-normal="Widzisz tylko zlecenia utworzone przez siebie lub zlecone dla Ciebie."
-         data-label-user="Twoje zlecenia">
-        <span class="cx-mode-badge">
-            <i class="bi <?= $viewMode === 'admin' ? 'bi-shield-lock' : 'bi-person-check' ?>" aria-hidden="true"></i>
-            <span id="modeBadgeText">
-                <?= $viewMode === 'admin' ? 'Tryb administratora' : ($isAdmin ? 'Tryb normalny' : 'Twoje zlecenia') ?>
-            </span>
-        </span>
-        <span class="cx-mode-text" id="modeText">
-            <?= $viewMode === 'admin'
-                ? 'Widzisz zlecenia wszystkich osób — w obu zakładkach.'
-                : 'Widzisz tylko zlecenia utworzone przez siebie lub zlecone dla Ciebie.' ?>
-        </span>
-        <?php if ($isAdmin): ?>
-            <div class="rx-seg cx-mode-seg" role="group" aria-label="Tryb widoku zleceń" id="modeSeg">
-                <button type="button" data-mode="admin"
-                        class="<?= $viewMode === 'admin' ? 'is-active' : '' ?>"
-                        aria-pressed="<?= $viewMode === 'admin' ? 'true' : 'false' ?>">Administrator</button>
-                <button type="button" data-mode="normal"
-                        class="<?= $viewMode === 'normal' ? 'is-active' : '' ?>"
-                        aria-pressed="<?= $viewMode === 'normal' ? 'true' : 'false' ?>">Normalny</button>
-            </div>
-        <?php endif; ?>
-    </div>
 
     <!-- Alerty: #ajaxResult pisze JS stron, #alertContainer — globalne setAlert() -->
     <div id="ajaxResult" class="cx-ajax-result" aria-live="polite"></div>

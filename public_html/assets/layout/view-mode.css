@@ -1,0 +1,133 @@
+/* view-mode.css — WSPÓLNY pasek trybu widoku (administrator / normalny).
+ *
+ * Komponent jest częścią layoutu (public_html/assets/layout/header.php),
+ * więc styl nie zależy od CSS stron i nie używa tokenów z .rx-page
+ * (tam są zdefiniowane tylko wewnątrz kontenera strony).
+ *
+ * Dwa wyraźnie różne tony: indygo = widok administratora (wszystkie osoby),
+ * szary = widok normalny (tylko własne dane). Kolor ma być inny niż akcent
+ * niebieski oraz bursztyn/czerwień z rampy priorytetów zleceń.
+ */
+
+/* ---- Kontener: ta sama szerokość co strona (.rx-page) ---------------- */
+
+.vm-wrap {
+    max-width: 1480px;
+    margin: 1rem auto 0;
+    padding: 0 1rem;
+}
+
+@media (min-width: 576px) {
+    .vm-wrap { padding-left: 1.5rem; padding-right: 1.5rem; }
+}
+
+/* ---- Pasek ------------------------------------------------------------ */
+
+.vm-bar {
+    --vm-ink: #4a5562;
+    --vm-soft: #eef1f5;
+    --vm-line: #d5dbe3;
+    --vm-muted: #6b7785;
+    --vm-faint: #9aa5b1;
+
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .4rem .75rem;
+    padding: .4rem .6rem;
+    border: 1px solid var(--vm-line);
+    border-left: 4px solid var(--vm-ink);
+    border-radius: .6rem;
+    background: var(--vm-soft);
+    transition: background-color .15s ease, border-color .15s ease;
+}
+
+.vm-bar[data-mode="admin"] {
+    --vm-ink: #4b3fb0;
+    --vm-soft: #f1effc;
+    --vm-line: #cfc9f1;
+}
+
+/* Plakietka — stała wysokość, żeby pasek nie skakał przy zmianie trybu. */
+.vm-badge {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    height: 1.75rem;
+    padding: 0 .65rem;
+    border-radius: .4rem;
+    background: #fff;
+    border: 1px solid var(--vm-line);
+    color: var(--vm-ink);
+    font-size: .78rem;
+    font-weight: 700;
+    letter-spacing: .04em;
+    line-height: 1;
+    white-space: nowrap;
+}
+
+.vm-badge .bi { font-size: .95rem; line-height: 1; }
+
+.vm-text {
+    flex: 1 1 14rem;
+    min-width: 0;
+    font-size: .82rem;
+    font-weight: 400;
+    line-height: 1.35;
+    color: var(--vm-muted);
+    overflow-wrap: anywhere;
+}
+
+/* ---- Przełącznik trybu (samodzielny — nie zależy od .rx-seg) -------- */
+
+.vm-seg {
+    flex: 0 0 auto;
+    display: inline-flex;
+    gap: 2px;
+    height: 1.75rem;
+    margin-left: auto;
+    padding: 2px;
+    background: #fff;
+    border: 1px solid var(--vm-line);
+    border-radius: .25rem;
+}
+
+.vm-seg button {
+    min-width: 6.5rem;
+    padding: 0 .8rem;
+    border: 0;
+    border-radius: .18rem;
+    background: transparent;
+    color: var(--vm-ink);
+    font-size: .8125rem;
+    font-weight: 600;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.vm-seg button:hover { background: var(--vm-soft); }
+.vm-seg button:focus { outline: none; box-shadow: 0 0 0 .2rem rgba(75, 63, 176, .22); }
+.vm-seg button:disabled { opacity: .5; cursor: default; }
+
+.vm-seg button.is-active,
+.vm-seg button.is-active:hover {
+    background: var(--vm-ink);
+    color: #fff;
+}
+
+/* ---- Wąski ekran ------------------------------------------------------ */
+
+@media (max-width: 767.98px) {
+    .vm-bar { flex-direction: column; align-items: stretch; }
+    .vm-badge { align-self: flex-start; }
+    .vm-text { flex: 0 0 auto; }
+    .vm-seg { display: flex; width: 100%; margin-left: 0; }
+    .vm-seg button { flex: 1 1 0; min-width: 0; }
+}
+
+/* ---- Ograniczony ruch ------------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+    .vm-bar { transition: none; }
+}

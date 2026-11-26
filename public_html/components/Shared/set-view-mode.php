@@ -1,31 +1,28 @@
 <?php
 /**
- * AJAX endpoint — przełącznik trybu widoku zleceń (/commissions).
+ * AJAX endpoint — zmiana trybu widoku (administrator / normalny).
  *
- * Tryb (admin / normalny) trzymany jest w SESJI, bo to serdec decyduje
- * o zakresie danych. Zwykły użytkownik NIE MOŻE zmienić trybu — i tak
- * zawsze widzi tylko własne zlecenia.
+ * Tryb trzymany jest w SESJI, bo to serdec decyduje o zakresie danych.
+ * Zwykły użytkownik NIE MOŻE zmienić trybu — i tak zawsze widzi tylko
+ * własne dane.
  *
  * Kontrakt:
  *   Metoda:  POST, form-encoded (jQuery $.ajax({data: {mode: 'admin'}}))
  *   Wejście: mode = 'admin' | 'normal'
- *   Wyjście: {success: true, mode: 'admin'|'normal', restricted: bool}
+ *   Wyjście: {success: true, mode: 'admin'|'normal', scope: 'all'|'own'}
  *             lub {success: false, error: '…'}
- *
- * Po zmianie klient przeładowuje listy (obie zakładki), bo zakres danych
- * zmienił się po stronie serwera.
  */
 if (!defined('ROOT_DIRECTORY')) {
     require_once __DIR__ . "/../../../config/config.php";
 }
 
+use Atte\Utils\ViewMode;
+
 header('Content-Type: application/json; charset=utf-8');
 header('X-Content-Type-Options: nosniff');
 
 // ------------------------------------------------------------------ autoryzacja
-$isAdmin = isset($_SESSION['isAdmin']) && $_SESSION['isAdmin'] === true;
-
-if (!$isAdmin) {
+if (!ViewMode::isAdminUser()) {
     http_response_code(403);
     echo json_encode([
         'success' => false,
@@ -46,7 +43,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 // ------------------------------------------------------------------ wejście
 $mode = trim((string)($_POST['mode'] ?? ''));
 
-if (!in_array($mode, ['admin', 'normal'], true)) {
+if (!in_array($mode, [ViewMode::MODE_ADMIN, ViewMode::MODE_NORMAL], true)) {
     echo json_encode([
         'success' => false,
         'error' => 'Nieznany tryb widoku.'
@@ -55,11 +52,11 @@ if (!in_array($mode, ['admin', 'normal'], true)) {
 }
 
 // ------------------------------------------------------------------ zapis
-$_SESSION['commissions_mode'] = $mode;
+ViewMode::setMode($mode);
 
 echo json_encode([
-    'success'    => true,
-    'mode'       => $mode,
-    'restricted' => ($mode === 'normal')
+    'success' => true,
+    'mode'    => $mode,
+    'scope'   => ViewMode::scope()
 ], JSON_UNESCAPED_UNICODE);
 exit;

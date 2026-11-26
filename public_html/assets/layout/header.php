@@ -31,6 +31,7 @@ if(!isset($_SESSION['user_id']) && !isset($skip))
     <meta name="msapplication-config" content="http://<?=BASEURL?>/public_html/assets/img/browserconfig.xml">
     <meta name="theme-color" content="#ffffff">
     <link rel="stylesheet" href="<?= asset('public_html/assets/layout/header.css') ?>">
+    <link rel="stylesheet" href="<?= asset('public_html/assets/layout/view-mode.css') ?>">
 
 </head>
 
@@ -215,5 +216,11 @@ if(!isset($_SESSION['user_id']) && !isset($skip))
         <small>Synchronizacja Danych</small>
     </div>
 <?php endif; ?>
+<!-- Wspólny pasek trybu widoku (administrator / normalny). Renderowany
+     tylko dla administratora i tylko na stronach, które mają tryby
+     (config/view-modes.php). -->
+<?php require ROOT_DIRECTORY . '/public_html/components/Shared/view-mode-bar.php'; ?>
+
 <script src="<?= asset('public_html/assets/layout/header.js') ?>"></script>
+<script src="<?= asset('public_html/assets/layout/view-mode.js') ?>"></script>
 <script src="<?= asset('public_html/assets/layout/side-menu/menu.js') ?>"></script>

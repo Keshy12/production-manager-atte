@@ -61,12 +61,16 @@ if (!$isAdmin && $currentUserId <= 0) {
 }
 
 // --- tryb widoku ------------------------------------------------------------
-// Tryb jest stanem SESJI, nie requestu: klient nie może poszerzyć swojego
-// widoku jednym żądaniem. Zmienia go set-commissions-mode.php (tylko admin).
-$sessionMode = isset($_SESSION['commissions_mode']) ? (string)$_SESSION['commissions_mode'] : 'admin';
-$mode = ($isAdmin && $sessionMode === 'admin') ? 'admin' : 'normal';
+// Tryb jest stanem SESJI (Atte\Utils\ViewMode), nie requestu: klient nie
+// może poszerzyć swojego widoku jednym żądaniem. Zmienia go
+// components/Shared/set-view-mode.php (tylko admin). Endpoint nie patrzy na
+// trasę — liczy się tryb zapisany w sesji.
+$mode = (\Atte\Utils\ViewMode::isAdminUser()
+    && \Atte\Utils\ViewMode::storedMode() === \Atte\Utils\ViewMode::MODE_ADMIN)
+    ? \Atte\Utils\ViewMode::MODE_ADMIN
+    : \Atte\Utils\ViewMode::MODE_NORMAL;
 // restricted = zakres własny (created_by = ja LUB jestem odbiorcą).
-$restricted = ($mode === 'normal');
+$restricted = ($mode === \Atte\Utils\ViewMode::MODE_NORMAL);
 
 $MsaDB = MsaDB::getInstance();
 
@@ -188,15 +192,15 @@ try {
     // który zależy od tego czy `cancelled` jest wybranym statusem).
     $commonConds = [];
 
-    // --- owner scope -------------------------------------------------------
-    // Zakres zależy od trybu (patrz nagłówek pliku). Zwykły użytkownik
-    // zawsze ma zakres własny; admin w trybie „normalny" też.
-    if ($restricted) {
-        $uid = (int)$currentUserId;
-        $commonConds[] = "(cl.created_by = $uid"
-            . " OR EXISTS (SELECT 1 FROM commission__receivers cr_scope"
-            . " WHERE cr_scope.commission_id = cl.id AND cr_scope.user_id = $uid))";
-    }
+// --- owner scope -------------------------------------------------------
+// Zakres zależy od trybu widoku (patrz nagłówek pliku). Zwykły użytkownik
+// zawsze ma zakres własny; admin w trybie „normalny" też.
+if ($restricted) {
+    $uid = (int)$currentUserId;
+    $commonConds[] = "(cl.created_by = $uid"
+        . " OR EXISTS (SELECT 1 FROM commission__receivers cr_scope"
+        . " WHERE cr_scope.commission_id = cl.id AND cr_scope.user_id = $uid))";
+}
 
     // --- priorytet ---------------------------------------------------------
     if (!empty($priorities)) {
