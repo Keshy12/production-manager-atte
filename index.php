@@ -78,9 +78,9 @@ switch ($request) {
         require $componentsDir . '/profile/profile-view.php';
         break;
     case 'profile/warehouse':
-        includeWithVariables($headerDir, array('title' => 'Mój Magazyn'));
-        require $componentsDir . '/profile/warehouse/warehouse-view.php';
-        break;
+        // Stara trasa wycofana — przekierowanie na /warehouse (przed layoutem!).
+        header('Location: http://' . BASEURL . '/warehouse');
+        exit;
     case 'profile/devices-produced':
         includeWithVariables($headerDir, array('title' => 'Produkowane Urządzenia'));
         require $componentsDir . '/profile/devicesproduced/devices-produced-view.php';
