@@ -90,7 +90,7 @@ default:
 | `commissions` | Zlecenia | `public_html/components/commissions/commissions-view.php` | Auth-gated. |
 | `notification` | Powiadomienie | `public_html/components/notification/notification-view.php` | Auth-gated. |
 | `profile` | Mój Profil | `public_html/components/profile/profile-view.php` | Auth-gated. |
-| `profile/warehouse` | Mój Magazyn | `public_html/components/profile/warehouse/warehouse-view.php` | Auth-gated. |
+| `profile/warehouse` | Mój Magazyn | **Redirect only** | `header('Location: http://' . BASEURL . '/warehouse')` (`index.php`, `case 'profile/warehouse'`) — exits immediately, before the layout is rendered. Legacy route of the retired `public_html/components/Profile/Warehouse/` module. |
 | `profile/devices-produced` | Produkowane Urządzenia | `public_html/components/profile/devicesproduced/devices-produced-view.php` | Auth-gated. |
 | `admin/bom/upload` | Wczytywanie BOM | `public_html/components/admin/bom/upload/upload-bom-view.php` | Admin route. Auth check inside component. |
 | `admin/bom/edit` | Edycja BOM | `public_html/components/admin/bom/edit/edit-bom-view.php` | Admin route. Auth check inside component. |
@@ -118,7 +118,7 @@ default:
 | `test` | — | `public_html/components/tests/test1.php` | Dev/test only. **No header included** (`index.php:108–110`). |
 | `flowpin/test` | Flowpin Warehouse State | `public_html/components/tests/warehouse_state_view.php` | Dev/test only. **⚠ File not found** in `public_html/components/tests/` — likely broken path or missing file. |
 
-**Total routes: 33** (25 page cases + 2 redirect-only + 2 dev/test + 4 misc legacy; see §4 for the full table).
+**Total routes: 33** (24 page cases + 3 redirect-only + 2 dev/test + 4 misc legacy; see §4 for the full table).
 
 ---
 
@@ -149,21 +149,24 @@ The following routes have **no session check** in `index.php` — auth is delega
 - `warehouse`
 - `commissions`
 - `notification`
-- `profile`, `profile/warehouse`, `profile/devices-produced`
+- `profile`, `profile/devices-produced`
 - `admin/*` (all admin sub-routes)
 
 ---
 
 ## 6. Redirect-Only Routes
 
-Two routes issue an HTTP redirect and `exit` immediately — no component is rendered:
+Three routes issue an HTTP redirect and `exit` immediately — no component is rendered:
 
 | Route | Destination | `index.php` line |
 |---|---|---|
 | `admin/components/from-orders` | `http://{BASEURL}/admin/synchronization/sheets#import-orders` | `85–86` |
 | `admin/components/update-prices` | `http://{BASEURL}/admin/synchronization/sheets#update-prices` | `88–90` |
+| `profile/warehouse` | `http://{BASEURL}/warehouse` | `case 'profile/warehouse'` |
 
-Both redirect to the **Flowpin Sheets** admin panel with a URL anchor.
+The first two redirect to the **Flowpin Sheets** admin panel with a URL anchor.
+`profile/warehouse` is a retired route — it now points to the redesigned
+`/warehouse` page (the old `Profile/Warehouse/` module was removed).
 
 ---
 

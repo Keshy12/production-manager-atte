@@ -1,0 +1,775 @@
+/* Stan magazynów — /warehouse.
+
+   Baza wyglądu to receipts-ui.css (wczytywany przed tym plikiem, bez
+   zmian): zmienne .rx-page, nagłówek, pasek narzędzi, kafelki .rx-stat,
+   plakietki, stany puste, szkielety, paginacja. Tutaj tylko to, czego
+   nie ma w bazie — wiersze listy stanów, rozwijany szczegół magazynów,
+   okno korekty — wszystko pod .wh-page.
+
+   Strona jest widokiem danych produkcyjnych: paleta stonowana, liczby
+   wyrównane do prawej (tabular-nums), kolor tylko tam, gdzie niesie
+   informację (czerwień = magazyn wyłączony). */
+
+
+/* ---- Paleta strony --------------------------------------------------- */
+
+.wh-page {
+    --wh-main:        #4f6d92;   /* magazyny główne ATTE (łupkowy błękit) */
+    --wh-main-soft:   #dfe7f1;
+    --wh-ext:         #8a5228;   /* magazyny u kontrahenta (ciepła glina) */
+    --wh-ext-soft:    #f7ebdd;
+    --wh-off:         #b02a37;   /* magazyn wyłączony */
+    --wh-off-soft:    #fdecee;
+    --wh-off-line:    #f1c4c9;
+    --wh-hover:       #e9edf2;   /* hover wiersza — neutralny, nie niebieski */
+    --wh-open:        #e4edf8;   /* rozwinięty wiersz (nagłówek grupy) */
+    --wh-open-hover:  #dae6f5;
+    --wh-open-ink:    #1f4a7a;
+    --wh-open-line:   #b9cde6;   /* ramka otwartej grupy (góra i dół) */
+    --wh-detail-bg:   #f5f8fc;   /* podwiersze magazynów — jaśniejsze niż nagłówek grupy */
+    --wh-detail-line: #dde6f1;
+    /* Plakietka typu ma stałą szerokość, żeby nazwy stały w jednej linii;
+       podwiersze magazynów są wcięte dokładnie o tyle. */
+    --wh-tag-w:       3.2rem;
+    --wh-tag-gap:     .45rem;
+    /* Kolumny widoku „components" — wspólne dla wiersza i podwierszy szczegółu. */
+    --wh-cols-components:
+        minmax(14rem, 2.4fr)   /* Komponent    */
+        minmax(5.5rem, .8fr)   /* Główne       */
+        minmax(5.5rem, .8fr)   /* Zewnętrzne   */
+        minmax(6rem, .9fr)     /* Suma         */
+        6.5rem;                /* Akcje        */
+}
+
+
+/* ---- Nagłówek -------------------------------------------------------- */
+
+.wh-page .wh-head-links { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+
+/* Chip zakresu: „Wszystkie magazyny (32)" / „Twój magazyn: …".
+   Pusty chip (przed pierwszym wczytaniem) się nie pokazuje. */
+.wh-page .wh-scope-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    max-width: 100%;
+    padding: .25rem .7rem;
+    border: 1px solid var(--rx-line);
+    border-radius: 999px;
+    background: #fff;
+    font-size: .78rem;
+    font-weight: 600;
+    color: var(--rx-ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.wh-page .wh-scope-chip:empty { display: none; }
+.wh-page .wh-scope-chip::before {
+    content: "";
+    flex: 0 0 auto;
+    width: .5rem;
+    height: .5rem;
+    border-radius: 50%;
+    background: var(--rx-accent);
+}
+
+
+/* ---- Liczniki -------------------------------------------------------- */
+
+.wh-page .wh-stat-group { margin-bottom: 1rem; }
+.wh-page .wh-stat-group-head {
+    display: flex;
+    align-items: baseline;
+    gap: .5rem;
+    margin: 0 0 .55rem;
+    padding: 0 .15rem .35rem;
+    border-bottom: 1px solid var(--rx-line);
+}
+.wh-page .wh-stat-group-label {
+    font-size: .68rem;
+    font-weight: 700;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    color: var(--rx-muted);
+}
+.wh-page .wh-stat-group-hint { font-size: .74rem; color: var(--rx-faint); }
+
+/* Jeden rząd: kafelki typów (filtr) | liczniki magazynów (informacja).
+   Flex, nie grid: w zakresie własnym JS chowa liczniki magazynów, a kafelki
+   typów mają zająć cały rząd. */
+.wh-page .wh-stats { display: flex; flex-wrap: wrap; align-items: stretch; gap: .5rem 1.25rem; }
+.wh-page .wh-type-cards { display: flex; flex: 3 1 34rem; gap: .5rem; min-width: 0; }
+.wh-page .wh-mag-stats {
+    display: flex;
+    flex: 1 1 15rem;
+    gap: .5rem;
+    min-width: 0;
+    padding-left: 1.25rem;
+    border-left: 1px solid var(--rx-line);
+}
+.wh-page .wh-type-card,
+.wh-page .wh-mag-stats .wh-stat { flex: 1 1 0; min-width: 0; }
+.wh-page .wh-stats.is-loading .rx-stat-value { opacity: .45; }
+.wh-page .wh-stats .rx-stat-value { font-variant-numeric: tabular-nums; }
+.wh-page .wh-stats .is-zero .rx-stat-value { color: var(--rx-faint); }
+
+/* Liczniki magazynów to informacja, nie filtr: bez wskaźnika klikalności. */
+.wh-page .wh-stat { cursor: default; }
+.wh-page .wh-stat:hover { transform: none; box-shadow: none; border-color: var(--rx-line); }
+.wh-page .wh-stat--magazines,
+.wh-page .wh-stat--magazines_active { --rx-tone: #c5ccd6; }
+
+/* Kafelki typów: kolor z tokenów .dt--* (header.css). Wybrany kafelek
+   dostaje jasne tło i obramowanie w kolorze typu; „Wszystkie" jest
+   neutralny (atrament strony). */
+.wh-page .wh-type-card { --rx-tone: var(--dt); --rx-tone-soft: var(--dt-soft); }
+.wh-page .wh-type-card--all { --rx-tone: var(--rx-muted); --rx-tone-soft: var(--rx-canvas); }
+.wh-page .wh-type-card .rx-stat-label {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    font-weight: 700;
+    letter-spacing: .02em;
+}
+.wh-page .wh-type-card.is-active .rx-stat-label { color: var(--dt-ink, var(--rx-ink)); }
+.wh-page .wh-type-card.is-active .rx-stat-value { color: var(--dt-ink, var(--rx-ink)); }
+.wh-page .wh-type-card:focus-visible { box-shadow: var(--rx-ring); }
+.wh-page .wh-type-card.is-active:focus-visible { box-shadow: inset 0 0 0 1px var(--rx-tone), var(--rx-ring); }
+
+@media (max-width: 991.98px) {
+    .wh-page .wh-mag-stats { flex-basis: 100%; padding-left: 0; border-left: 0; }
+}
+@media (max-width: 575.98px) {
+    .wh-page .wh-type-cards { flex-wrap: wrap; }
+    .wh-page .wh-type-card { flex: 1 1 calc(33.333% - .34rem); }
+}
+
+
+/* ---- Pasek narzędzi -------------------------------------------------- */
+
+.wh-page .wh-toolbar { flex-wrap: wrap; }
+/* Reguła z AGENTS.md: bootstrap-select w elemencie flex. */
+.wh-page .wh-toolbar .rx-tool,
+.wh-page .wh-toolbar .rx-tool .bootstrap-select { min-width: 0; }
+.wh-page #whMagazineCell { flex: 0 1 16rem; }
+/* Wybór komponentów to główne narzędzie paska — dostaje najwięcej miejsca;
+   wyszukiwarka to szybki filtr tekstowy, więc jest wąska. */
+.wh-page #whComponentCell { flex: 3 1 24rem; }
+.wh-page .wh-search { flex: 1 1 11rem; max-width: 15rem; }
+
+/* Opcje i grupy w wyborze komponentów: kolorowa kropka typu (header.css). */
+.wh-page #whComponentCell .dropdown-menu a.dt-opt .text::before {
+    content: "";
+    display: inline-block;
+    width: .5rem;
+    height: .5rem;
+    margin-right: .45rem;
+    border-radius: 50%;
+    background: var(--dt);
+    vertical-align: .05em;
+}
+.wh-page #whComponentCell .dropdown-menu li.dropdown-header.dt-optgroup .text {
+    color: var(--dt-ink);
+    font-weight: 700;
+    letter-spacing: .04em;
+}
+.wh-page #whItemsPerPage { width: auto; min-width: 6.5rem; }
+
+/* Opcje wyłączonych magazynów w selecie: czerwień jest sygnałem,
+   dopisek „(wyłączony)" niesie to samo słowami. */
+.wh-page .wh-mag--inactive,
+.wh-page .bootstrap-select .wh-mag--inactive,
+.wh-page .bootstrap-select .dropdown-menu li.wh-mag--inactive a { color: var(--wh-off); }
+.wh-page .bootstrap-select .dropdown-menu li.wh-mag--inactive a.active,
+.wh-page .bootstrap-select .dropdown-menu li.wh-mag--inactive a:active { color: #fff; }
+
+
+/* ---- Linijka wyników ------------------------------------------------- */
+
+.wh-page .wh-filterbar { flex-wrap: wrap; }
+.wh-page .wh-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .25rem .75rem;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.wh-page .wh-sort { display: inline-flex; align-items: center; gap: .4rem; margin: 0 .5rem 0 auto; }
+.wh-page .wh-sort label {
+    margin: 0;
+    font-size: .8rem;
+    font-weight: 600;
+    color: var(--rx-muted);
+    white-space: nowrap;
+}
+.wh-page .wh-sort .form-control { width: auto; min-width: 9.5rem; }
+
+
+/* ---- Panel listy + ładowanie ----------------------------------------- */
+
+/* overflow: clip zamiast hidden z .rx-panel — rogi dalej przycięte,
+   ale panel nie staje się kontenerem przewijania, więc nagłówek
+   listy (.wh-head, sticky) trzyma się górnej krawędzi okna. */
+.wh-page .wh-panel { position: relative; overflow: clip; }
+.wh-page .wh-list { transition: opacity .15s ease; }
+.wh-page .wh-panel.is-loading .wh-list { opacity: .45; pointer-events: none; }
+.wh-page .wh-panel.is-loading::after {
+    content: "";
+    position: absolute;
+    left: 0; right: 0; top: 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent 0%, var(--rx-accent) 50%, transparent 100%);
+    background-size: 50% 100%;
+    background-repeat: no-repeat;
+    animation: whLoadBar 1s linear infinite;
+}
+@keyframes whLoadBar {
+    0%   { background-position: -50% 0; }
+    100% { background-position: 150% 0; }
+}
+
+/* Pusty stan (brak wyników, błąd, magazyn nieaktywny). */
+.wh-page .wh-empty,
+.wh-page #whEmpty { padding: 3rem 1.5rem; text-align: center; }
+.wh-page .wh-empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: .5rem;
+    margin-top: 1.1rem;
+}
+
+
+/* ---- Siatka listy ----------------------------------------------------
+   Nagłówek i wiersze mają tę samą siatkę (te same minima, bez `auto`),
+   dzięki czemu kolumny trzymają wyrównanie między wierszami. Kolumny
+   zależą od widoku — modyfikator na kontenerze listy (#whListWrap):
+     .wh-list--components  Komponent · główne · zewnętrzne · suma · akcje
+     .wh-list--magazines   Komponent · ilość w magazynie · suma · akcje
+     .wh-list--own         Komponent · ilość · akcje
+   Modyfikator może stać na #whListWrap, #whListHead albo #whListBody —
+   selektory łapią wszystkie trzy miejsca. */
+
+.wh-page .wh-head,
+.wh-page .wh-row:not(.wh-row--detail) {
+    display: grid;
+    column-gap: 1rem;
+    align-items: center;
+    padding: .6rem 1.15rem .6rem 1.4rem;
+    /* Domyślnie (bez modyfikatora) jak widok „components". */
+    grid-template-columns: var(--wh-cols-components);
+}
+
+.wh-page .wh-list--components .wh-head,
+.wh-page .wh-list--components .wh-row:not(.wh-row--detail),
+.wh-page .wh-head.wh-list--components,
+.wh-page .wh-list--components.wh-list > .wh-row:not(.wh-row--detail) {
+    grid-template-columns: var(--wh-cols-components);
+}
+.wh-page .wh-list--magazines .wh-head,
+.wh-page .wh-list--magazines .wh-row:not(.wh-row--detail),
+.wh-page .wh-head.wh-list--magazines,
+.wh-page .wh-list--magazines.wh-list > .wh-row:not(.wh-row--detail) {
+    grid-template-columns:
+        minmax(14rem, 2.8fr)   /* Komponent             */
+        minmax(7rem, 1fr)      /* Ilość w magazynie     */
+        minmax(7rem, 1fr)      /* Suma                  */
+        6.5rem;                /* Akcje (Korekta)       */
+}
+.wh-page .wh-list--own .wh-head,
+.wh-page .wh-list--own .wh-row:not(.wh-row--detail),
+.wh-page .wh-head.wh-list--own,
+.wh-page .wh-list--own.wh-list > .wh-row:not(.wh-row--detail) {
+    grid-template-columns:
+        minmax(14rem, 3fr)     /* Komponent             */
+        minmax(7rem, 1fr)      /* Ilość                 */
+        6.5rem;                /* Akcje (Korekta)       */
+}
+
+.wh-page .wh-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    padding-top: .55rem;
+    padding-bottom: .55rem;
+    background: var(--rx-canvas);
+    border-bottom: 1px solid var(--rx-line);
+    box-shadow: 0 2px 4px -2px rgba(16, 24, 40, .08);
+    /* Podpis zawinięty do dwóch linii stoi na tej samej linii bazowej co reszta. */
+    align-items: end;
+    font-size: .68rem;
+    font-weight: 700;
+    letter-spacing: .07em;
+    text-transform: uppercase;
+    color: var(--rx-muted);
+}
+
+.wh-page .wh-row {
+    position: relative;
+    border-top: 1px solid var(--rx-line-soft);
+    transition: background-color .12s ease;
+}
+.wh-page .wh-list > .wh-row:first-child { border-top: 0; }
+/* Pasy co drugi wiersz — oko trzyma linię od nazwy do liczb w szerokiej
+   tabeli. Klasę .wh-row--alt nadaje JS (wiersze szczegółu przeplatają
+   się z wierszami komponentów, więc :nth-child by się rozjechał). */
+/* Trzy stany muszą się od siebie wyraźnie różnić:
+     pas        — prawie biały szary (#f6f8fb),
+     hover      — wyraźnie ciemniejszy NEUTRALNY szary,
+     otwarty    — niebieski blok (wiersz + szczegół), zamknięty ciemniejszą linią. */
+.wh-page .wh-row--alt { background: var(--rx-canvas); }
+.wh-page .wh-row:not(.wh-row--detail):hover { background: var(--wh-hover); }
+.wh-page .wh-row.is-open:not(.wh-row--detail) {
+    background: var(--wh-open);
+    border-top-color: var(--wh-open-line);
+}
+.wh-page .wh-row.is-open:not(.wh-row--detail):hover { background: var(--wh-open-hover); }
+.wh-page .wh-row.is-open .wh-name { color: var(--wh-open-ink); }
+.wh-page .wh-row.is-open .wh-desc { color: #4a5f7a; }
+.wh-page .wh-row.is-open .wh-expand { background: #fff; border-color: var(--wh-open-line); color: var(--wh-open-ink); }
+
+.wh-page .wh-cell { min-width: 0; }
+
+/* Liczby: do prawej, żeby cyfry jedności stały w jednej linii. */
+.wh-page .wh-cell--main,
+.wh-page .wh-cell--ext,
+.wh-page .wh-cell--total,
+.wh-page .wh-cell--magqty,
+.wh-page .wh-cell--qty { text-align: right; }
+
+.wh-page .wh-cell--actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: .35rem;
+}
+.wh-page .wh-cell--actions .btn { white-space: nowrap; font-weight: 600; flex-shrink: 0; }
+
+.wh-page .wh-name {
+    font-size: .9rem;
+    font-weight: 600;
+    color: var(--rx-ink);
+    overflow-wrap: anywhere;
+}
+/* Plakietka typu jako stała kolumna: SKU / THT / SMD / PARTS mają tę samą
+   szerokość, więc nazwy i opisy zaczynają się w jednej linii. */
+.wh-page .wh-name .dt-badge {
+    width: var(--wh-tag-w);
+    min-width: 0;
+    margin-right: var(--wh-tag-gap);
+    padding-left: 0;
+    padding-right: 0;
+}
+.wh-page .wh-name + .wh-desc { padding-left: calc(var(--wh-tag-w) + var(--wh-tag-gap)); }
+.wh-page .wh-desc {
+    margin-top: .1rem;
+    font-size: .78rem;
+    line-height: 1.3;
+    color: var(--rx-muted);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.wh-page .wh-qty {
+    display: inline-block;
+    font-size: .9rem;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--rx-ink);
+}
+.wh-page .wh-qty--total { font-size: .95rem; font-weight: 700; }
+/* Zero jest informacją (brak towaru), ale nie krzyczy. */
+.wh-page .wh-qty.is-zero { color: var(--rx-faint); font-weight: 400; }
+/* Stan ujemny to anomalia (więcej wydane niż przyjęte) — ma być widać. */
+.wh-page .wh-qty.is-negative,
+.wh-page .wh-mag-qty.is-negative { color: var(--wh-off); }
+
+/* Kolumna „Suma" to wynik, nie kolejny składnik: oddzielona linią
+   na całą wysokość wiersza. Tylko w układzie tabeli (≥1200px). */
+@media (min-width: 1200px) {
+    .wh-page .wh-head .wh-cell--total,
+    .wh-page .wh-row .wh-cell--total {
+        align-self: stretch;
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        margin: -.6rem 0;
+        padding: .6rem 0 .6rem 1rem;
+        border-left: 1px solid var(--rx-line);
+    }
+    .wh-page .wh-head .wh-cell--total { align-items: flex-end; margin: -.55rem 0; padding: .55rem 0 .55rem 1rem; }
+}
+
+/* Chevron rozwijania: obrót, gdy wiersz otwarty. */
+.wh-page .wh-expand .bi { display: inline-block; transition: transform .18s ease; }
+.wh-page .wh-expand.is-open .bi,
+.wh-page .wh-row.is-open .wh-expand .bi { transform: rotate(180deg); }
+
+
+/* ---- Rozwijany szczegół: magazyny komponentu ------------------------- */
+
+/* Otwarta grupa = wiersz komponentu (nagłówek grupy, ciemniejszy) +
+   podwiersze magazynów (jaśniejsze), zamknięte ramką u góry i u dołu.
+   Podwiersze stoją w tej samej siatce co wiersz komponentu, więc ilość
+   magazynu trafia pod kolumnę swojego typu i widać, z czego składa się
+   liczba wiersza. */
+.wh-page .wh-row--detail {
+    display: block;
+    padding: 0;
+    background: var(--wh-detail-bg);
+    border-top: 1px solid var(--wh-detail-line);
+    border-bottom: 1px solid var(--wh-open-line);
+}
+.wh-page .wh-row--detail + .wh-row { border-top-color: transparent; }
+.wh-page .wh-row--detail[hidden] { display: none; }
+.wh-page .wh-row--detail:hover { background: var(--wh-detail-bg); }
+
+.wh-page .wh-detail { padding: .2rem 0 .3rem; }
+
+.wh-page .wh-mag {
+    position: relative;
+    display: grid;
+    grid-template-columns: var(--wh-cols-components);
+    column-gap: 1rem;
+    align-items: center;
+    min-height: 2.6rem;
+    padding: .3rem 1.15rem .3rem 1.4rem;
+    transition: background-color .12s ease;
+}
+.wh-page .wh-mag:not(.wh-mag--note):not(.wh-mag--add):hover { background: #ebf1f9; }
+/* Linia między podwierszami zaczyna się od nazwy magazynu, nie od krawędzi. */
+.wh-page .wh-mag + .wh-mag::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 1.15rem;
+    left: calc(1.4rem + var(--wh-tag-w) + var(--wh-tag-gap));
+    border-top: 1px solid var(--wh-detail-line);
+}
+
+.wh-page .wh-mag-cell { min-width: 0; }
+.wh-page .wh-mag-cell--main,
+.wh-page .wh-mag-cell--ext,
+.wh-page .wh-mag-cell--total { text-align: right; }
+.wh-page .wh-mag-cell--actions { display: flex; justify-content: flex-end; }
+.wh-page .wh-mag-cell--actions .btn { white-space: nowrap; font-weight: 600; }
+
+/* Nazwa: strzałka gałęzi w miejscu plakietki typu, nazwa pod nazwą komponentu. */
+.wh-page .wh-mag-cell--name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .15rem .4rem;
+    padding-left: calc(var(--wh-tag-w) + var(--wh-tag-gap));
+    position: relative;
+}
+.wh-page .wh-mag-branch {
+    position: absolute;
+    left: 0;
+    width: var(--wh-tag-w);
+    text-align: right;
+    font-size: .8rem;
+    color: #9aabc0;
+}
+.wh-page .wh-mag-name {
+    min-width: 0;
+    font-size: .84rem;
+    font-weight: 500;
+    color: var(--rx-ink);
+    overflow-wrap: anywhere;
+}
+
+/* Typ magazynu spoza „główny / zewnętrzny" (rzadkie) — słownie przy nazwie. */
+.wh-page .wh-mag-type {
+    padding: .04rem .35rem;
+    border: 1px solid var(--wh-detail-line);
+    border-radius: .2rem;
+    background: #fff;
+    font-size: .66rem;
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--rx-muted);
+    white-space: nowrap;
+}
+
+.wh-page .wh-mag-qty {
+    font-size: .86rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--rx-ink);
+}
+.wh-page .wh-mag-qty.is-zero { color: var(--rx-faint); font-weight: 400; }
+
+/* Podpis kolumny przy ilości: dla czytnika ekranu na szerokim ekranie,
+   widoczny na wąskim (tam nie ma nagłówka kolumn). */
+.wh-page .wh-mag-qlabel {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+}
+
+/* Komponent bez stanu + przycisk korekty w innym magazynie. */
+.wh-page .wh-mag-empty { font-size: .84rem; color: var(--rx-muted); }
+.wh-page .wh-mag--add { min-height: 0; padding-top: .35rem; padding-bottom: .35rem; }
+.wh-page .wh-mag--add .wh-mag-cell--name { padding-left: calc(var(--wh-tag-w) + var(--wh-tag-gap) - .5rem); }
+.wh-page .wh-mag--add .btn { font-weight: 600; }
+.wh-page .wh-mag--add .bi { margin-right: .2rem; }
+
+/* Kolumna „Suma" w podwierszach: ta sama linia podziału co w wierszu. */
+@media (min-width: 1200px) {
+    .wh-page .wh-mag-cell--total {
+        align-self: stretch;
+        margin: -.3rem 0;
+        padding-left: 1rem;
+        border-left: 1px solid var(--rx-line);
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+    }
+}
+
+/* Magazyn wyłączony: czerwień jest sygnałem, ale tylko jako plakietka —
+   nazwa i ilość zostają w kolorze tekstu, tylko lekko przygaszone.
+   JS dodaje .is-inactive (albo .wh-mag--inactive) na .wh-mag oraz
+   <span class="wh-mag-badge">wyłączony</span> przy nazwie. */
+.wh-page .wh-mag.is-inactive .wh-mag-name,
+.wh-page .wh-mag.is-inactive .wh-mag-qty,
+.wh-page .wh-mag.wh-mag--inactive .wh-mag-name,
+.wh-page .wh-mag.wh-mag--inactive .wh-mag-qty { color: var(--rx-muted); }
+.wh-page .wh-mag-badge {
+    display: inline-block;
+    margin-left: .4rem;
+    padding: .06rem .4rem;
+    border: 1px solid var(--wh-off-line);
+    border-radius: 999px;
+    background: var(--wh-off-soft);
+    font-size: .64rem;
+    font-weight: 700;
+    letter-spacing: .04em;
+    line-height: 1.35;
+    text-transform: uppercase;
+    color: var(--wh-off);
+    vertical-align: .08em;
+    white-space: nowrap;
+}
+
+
+/* ---- Modal korekty --------------------------------------------------- */
+
+.wh-correct-hint {
+    margin: 0 0 .85rem;
+    font-size: .84rem;
+    color: #5b6773;
+}
+.wh-correct-row {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    padding: .6rem 0;
+    border-top: 1px solid #eef1f5;
+}
+.wh-correct-hint + .wh-correct-row { border-top: 0; padding-top: 0; }
+.wh-correct-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: .9rem;
+    font-weight: 600;
+    color: #1d2733;
+    overflow-wrap: anywhere;
+}
+.wh-correct-input {
+    flex: 0 0 9rem;
+    width: 9rem;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Korekta w innym magazynie: wybór magazynu + ilość, etykiety nad polami. */
+.wh-correct-field { min-width: 0; margin-bottom: .85rem; }
+.wh-correct-field:last-child { margin-bottom: 0; }
+.wh-correct-field .bootstrap-select { min-width: 0; }
+.wh-correct-label {
+    display: block;
+    margin-bottom: .3rem;
+    font-size: .8rem;
+    font-weight: 600;
+    color: #1d2733;
+}
+.wh-correct-field .wh-correct-input { width: 9rem; }
+
+
+/* ---- Szerokość strony -------------------------------------------------
+   Jak na /purchase/documents: siatka nie może się ścisnąć poniżej
+   minimum, więc na średnich oknach strona dostaje min. 1100px zamiast
+   gołych 75%. Stoi w media query ≥992px, żeby nie przebić reguły
+   `.rx-page.w-75 { width: 100% !important }` z receipts-ui.css. */
+@media (min-width: 992px) {
+    .wh-page.w-75 { width: min(100%, max(75%, 1100px)) !important; }
+}
+
+
+/* ---- Węższe ekrany: każdy komponent to karta -------------------------
+   Nagłówek znika, wiersz układa się w obszary (grid-template-areas),
+   a podpisy kolumn wracają jako małe etykiety nad liczbami (::before),
+   żeby w karcie było wiadomo, co jest czym. */
+
+.wh-page .wh-row .wh-cell--main::before,
+.wh-page .wh-row .wh-cell--ext::before,
+.wh-page .wh-row .wh-cell--total::before,
+.wh-page .wh-row .wh-cell--magqty::before,
+.wh-page .wh-row .wh-cell--qty::before { display: none; }
+
+@media (max-width: 1199.98px) {
+    .wh-page .wh-head { display: none; }
+
+    .wh-page .wh-row:not(.wh-row--detail),
+    .wh-page .wh-list--components .wh-row:not(.wh-row--detail),
+    .wh-page .wh-list--magazines .wh-row:not(.wh-row--detail),
+    .wh-page .wh-list--own .wh-row:not(.wh-row--detail),
+    .wh-page .wh-list--components.wh-list > .wh-row:not(.wh-row--detail),
+    .wh-page .wh-list--magazines.wh-list > .wh-row:not(.wh-row--detail),
+    .wh-page .wh-list--own.wh-list > .wh-row:not(.wh-row--detail) {
+        row-gap: .55rem;
+        padding: .9rem 1rem .9rem 1.3rem;
+        /* Domyślny układ karty (komponenty, admin). */
+        grid-template-columns: repeat(3, minmax(0, 1fr)) 3.5rem;
+        grid-template-areas:
+            "name  name  name  actions"
+            "main  ext   total total";
+    }
+    .wh-page .wh-cell--name    { grid-area: name; }
+    .wh-page .wh-cell--main    { grid-area: main; }
+    .wh-page .wh-cell--ext     { grid-area: ext; }
+    .wh-page .wh-cell--total   { grid-area: total; }
+    .wh-page .wh-cell--magqty  { grid-area: magqty; }
+    .wh-page .wh-cell--qty     { grid-area: qty; }
+    .wh-page .wh-cell--actions { grid-area: actions; }
+
+    .wh-page .wh-list--magazines .wh-row:not(.wh-row--detail),
+    .wh-page .wh-list--magazines.wh-list > .wh-row:not(.wh-row--detail) {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+        grid-template-areas:
+            "name   name   actions"
+            "magqty total  total";
+    }
+    .wh-page .wh-list--own .wh-row:not(.wh-row--detail),
+    .wh-page .wh-list--own.wh-list > .wh-row:not(.wh-row--detail) {
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+            "name  actions"
+            "qty   qty";
+    }
+
+    /* Podpisy liczb w karcie. */
+    .wh-page .wh-row .wh-cell--main,
+    .wh-page .wh-row .wh-cell--ext,
+    .wh-page .wh-row .wh-cell--total,
+    .wh-page .wh-row .wh-cell--magqty,
+    .wh-page .wh-row .wh-cell--qty { text-align: left; }
+    .wh-page .wh-row .wh-cell--main::before,
+    .wh-page .wh-row .wh-cell--ext::before,
+    .wh-page .wh-row .wh-cell--total::before,
+    .wh-page .wh-row .wh-cell--magqty::before,
+    .wh-page .wh-row .wh-cell--qty::before {
+        display: block;
+        margin-bottom: .05rem;
+        font-size: .62rem;
+        font-weight: 700;
+        letter-spacing: .07em;
+        text-transform: uppercase;
+        color: var(--rx-muted);
+    }
+    .wh-page .wh-row .wh-cell--main::before   { content: "Główne"; }
+    .wh-page .wh-row .wh-cell--ext::before    { content: "Zewnętrzne"; }
+    .wh-page .wh-row .wh-cell--total::before  { content: "Suma"; }
+    .wh-page .wh-row .wh-cell--magqty::before { content: "W magazynie"; }
+    .wh-page .wh-row .wh-cell--qty::before    { content: "Ilość"; }
+
+    .wh-page .wh-cell--actions { justify-content: flex-end; align-self: start; }
+
+    /* Podwiersz magazynu w karcie: nazwa na całą szerokość, pod nią
+       ilość z podpisem i Korekta. Puste komórki kolumn znikają; podpis
+       mówi, jaki to magazyn. */
+    .wh-page .wh-mag {
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+            "name name"
+            "qty  actions";
+        row-gap: .2rem;
+        padding: .5rem 1rem .5rem 1.3rem;
+    }
+    .wh-page .wh-mag--note,
+    .wh-page .wh-mag--add { grid-template-areas: "name name"; }
+    .wh-page .wh-mag-cell--main,
+    .wh-page .wh-mag-cell--ext,
+    .wh-page .wh-mag-cell--total { padding-left: calc(var(--wh-tag-w) + var(--wh-tag-gap)); text-align: left; }
+    .wh-page .wh-mag + .wh-mag::before {
+        right: 1rem;
+        left: calc(1.3rem + var(--wh-tag-w) + var(--wh-tag-gap));
+    }
+    .wh-page .wh-mag-cell--name    { grid-area: name; }
+    .wh-page .wh-mag-cell--main,
+    .wh-page .wh-mag-cell--ext,
+    .wh-page .wh-mag-cell--total   { grid-area: qty; }
+    .wh-page .wh-mag-cell--actions { grid-area: actions; }
+    .wh-page .wh-mag-cell:empty    { display: none; }
+    .wh-page .wh-mag-qlabel {
+        position: static;
+        display: block;
+        width: auto;
+        height: auto;
+        clip: auto;
+        font-size: .62rem;
+        font-weight: 700;
+        letter-spacing: .04em;
+        color: var(--rx-muted);
+    }
+}
+
+@media (max-width: 767.98px) {
+    .wh-page .wh-row:not(.wh-row--detail),
+    .wh-page .wh-list--components .wh-row:not(.wh-row--detail),
+    .wh-page .wh-list--components.wh-list > .wh-row:not(.wh-row--detail) {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) 3.5rem;
+        grid-template-areas:
+            "name  name  actions"
+            "main  ext   ext"
+            "total total total";
+    }
+    .wh-page .wh-list--magazines .wh-row:not(.wh-row--detail),
+    .wh-page .wh-list--magazines.wh-list > .wh-row:not(.wh-row--detail) {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        grid-template-areas:
+            "name    name"
+            "magqty  total"
+            "actions actions";
+    }
+    .wh-page .wh-list--magazines .wh-cell--actions { justify-content: flex-start; }
+    .wh-page .wh-list--magazines .wh-cell--actions .btn { flex: 1 1 auto; }
+
+    .wh-page .wh-sort { margin-left: 0; flex: 1 1 100%; }
+    .wh-page .wh-sort .form-control { flex: 1 1 auto; }
+    .wh-page #whMagazineCell,
+    .wh-page #whComponentCell,
+    .wh-page .wh-search { flex: 1 1 100%; max-width: none; }
+
+    .wh-correct-row { flex-wrap: wrap; }
+    .wh-correct-input { flex: 1 1 100%; width: 100%; }
+}
+
+
+
+/* ---- Paginacja ------------------------------------------------------- */
+.wh-page #whPaginationTop .btn-group { margin-left: auto; }
+.wh-page #whPaginationTop .rx-pager-current { min-width: 7.5rem; }
+.wh-page #whPaginationBottom { margin-top: 1rem; }

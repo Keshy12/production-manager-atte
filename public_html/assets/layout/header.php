@@ -190,7 +190,7 @@ if(!isset($_SESSION['user_id']) && !isset($skip))
                     <a class="nav-link dropdown-toggle btn btn-light skip dropdown-button" data-toggle="dropdown">Profil</a>
                     <div class="dropdown-menu dropdown-menu-right" aria-labelledby="navbarDropdown">
                         <a class="dropdown-item" href="http://<?=BASEURL?>/profile">Mój Profil</a>
-                        <a class="dropdown-item" href="http://<?=BASEURL?>/profile/warehouse">Mój Magazyn</a>
+                        <a class="dropdown-item" href="http://<?=BASEURL?>/warehouse">Mój Magazyn</a>
                         <a class="dropdown-item" href="http://<?=BASEURL?>/profile/devices-produced">Produkowane Urządzenia</a>
                     </div>
                 </li>
