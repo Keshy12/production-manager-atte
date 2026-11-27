@@ -139,11 +139,46 @@ try {
     $warehouseTo   = (int)($post['warehouse_to'] ?? 0);
 
     // --- urządzenie / BOM ------------------------------------------------
-    $deviceType = trim((string)($post['device_type'] ?? ''));
-    if (!in_array($deviceType, $validDeviceTypes, true)) {
-        $deviceType = '';
+    // device_types[] — podzbiór sku|tht|smd; puste = wszystkie typy.
+    $deviceTypes = [];
+    foreach ($asList($post['device_types'] ?? []) as $dt) {
+        $dt = is_scalar($dt) ? strtolower(trim((string)$dt)) : '';
+        if (in_array($dt, $validDeviceTypes, true) && !in_array($dt, $deviceTypes, true)) {
+            $deviceTypes[] = $dt;
+        }
     }
-    $deviceId   = (int)($post['device_id'] ?? 0);
+    // devices[] — "typ:id" (np. "tht:42"); niepoprawne ignorujemy, max 500.
+    $devicesByType = [];
+    $deviceCount = 0;
+    $singleDevice = null; // [typ, id] gdy dokładnie jedno urządzenie
+    $addDevice = static function (string $type, int $id) use (&$devicesByType, &$deviceCount, &$singleDevice): void {
+        if ($id <= 0 || $deviceCount >= 500) {
+            return;
+        }
+        if (isset($devicesByType[$type][$id])) {
+            return;
+        }
+        $devicesByType[$type][$id] = true;
+        $deviceCount++;
+        $singleDevice = ($deviceCount === 1) ? [$type, $id] : null;
+    };
+    foreach ($asList($post['devices'] ?? []) as $dev) {
+        if (!is_scalar($dev) || !preg_match('/^(sku|tht|smd):(\d+)$/i', trim((string)$dev), $m)) {
+            continue;
+        }
+        $addDevice(strtolower($m[1]), (int)$m[2]);
+    }
+    // Legacy: device_type (+ device_id) mapowane na nowe parametry.
+    $legacyType = strtolower(trim((string)($post['device_type'] ?? '')));
+    if (in_array($legacyType, $validDeviceTypes, true)) {
+        if (!in_array($legacyType, $deviceTypes, true)) {
+            $deviceTypes[] = $legacyType;
+        }
+        $legacyId = (int)($post['device_id'] ?? 0);
+        if ($legacyId > 0) {
+            $addDevice($legacyType, $legacyId);
+        }
+    }
     $laminateId = (int)($post['laminate_id'] ?? 0);
 
     // '' = nie ustawiona, 'n/d' = wersja NULL, cokolwiek innego = tekst.
@@ -223,29 +258,35 @@ if ($restricted) {
     }
 
     // --- urządzenie / BOM ----------------------------------------------------
-    // device_type pusty => w ogóle nie ruszamy bom_id.
-    if ($deviceType !== '') {
-        $bomTable = 'bom__' . $deviceType;      // whitelist: sku|tht|smd
-        $deviceCol = $deviceType . '_id';        // sku_id|tht_id|smd_id
-        $bomConds = [];
+    // Filtr typu osobno — $typeCond NIE wchodzi do liczników type_counts.
+    $typeCond = '';
+    if (!empty($deviceTypes)) {
+        $typeCond = "cl.device_type IN ("
+            . implode(', ', array_map(fn($t) => $MsaDB->db->quote($t), $deviceTypes)) . ")";
+    }
 
-        if ($deviceId > 0) {
-            $bomConds[] = "b.$deviceCol = $deviceId";
+    // devices[] — (typ, id urządzenia) przez BOM. version/laminate tylko
+    // gdy wybrano dokładnie jedno urządzenie.
+    if ($deviceCount > 0) {
+        $devParts = [];
+        foreach ($devicesByType as $type => $idSet) {
+            $idList = implode(', ', array_map('intval', array_keys($idSet)));
+            $bomConds = ["b.{$type}_id IN ($idList)"];
+            if ($singleDevice !== null) {
+                if ($type === 'smd' && $laminateId > 0) {
+                    $bomConds[] = "b.laminate_id = $laminateId";
+                }
+                if ($versionSet) {
+                    $bomConds[] = ($versionValue === null)
+                        ? "b.version <=> NULL"
+                        : "b.version <=> " . $MsaDB->db->quote($versionValue);
+                }
+            }
+            $devParts[] = "(cl.device_type = " . $MsaDB->db->quote($type)
+                . " AND cl.bom_id IN (SELECT b.id FROM `bom__$type` b WHERE "
+                . implode(' AND ', $bomConds) . "))";
         }
-        if ($deviceType === 'smd' && $laminateId > 0) {
-            $bomConds[] = "b.laminate_id = $laminateId";
-        }
-        if ($versionSet) {
-            $bomConds[] = ($versionValue === null)
-                ? "b.version <=> NULL"
-                : "b.version <=> " . $MsaDB->db->quote($versionValue);
-        }
-
-        $bomSubQuery = "SELECT b.id FROM `$bomTable` b"
-            . (empty($bomConds) ? '' : ' WHERE ' . implode(' AND ', $bomConds));
-
-        $commonConds[] = "cl.bom_id IN ($bomSubQuery)";
-        $commonConds[] = "cl.device_type = " . $MsaDB->db->quote($deviceType);
+        $commonConds[] = '(' . implode(' OR ', $devParts) . ')';
     }
 
     // --- wyszukiwarka --------------------------------------------------------
@@ -275,6 +316,11 @@ if ($restricted) {
 
     // ================================================================ zapytania
     // --- lista zleceń -------------------------------------------------------
+    // $typeFreeConds — wszystkie filtry poza device_types (do type_counts).
+    $typeFreeConds = $commonConds;
+    if ($typeCond !== '') {
+        $commonConds[] = $typeCond;
+    }
     $listConds = $commonConds;
     if (!$includeCancelledState) {
         $listConds[] = "cl.is_cancelled = 0";
@@ -332,6 +378,30 @@ if ($restricted) {
         $stateName = (string)$countRow['state'];
         if (isset($counts[$stateName])) {
             $counts[$stateName] = (int)$countRow['c'];
+        }
+    }
+
+    // --- liczniki typów (wszystkie filtry, w tym status; bez device_types) ----
+    $typeConds = $typeFreeConds;
+    if (!$includeCancelledState) {
+        $typeConds[] = "cl.is_cancelled = 0";
+    }
+    if (!empty($states)) {
+        $typeConds[] = "cl.state IN ("
+            . implode(', ', array_map(fn($s) => $MsaDB->db->quote($s), $states)) . ")";
+    }
+    $typeCounts = ['sku' => 0, 'tht' => 0, 'smd' => 0];
+    $typeCountRows = $MsaDB->query(
+        "SELECT cl.device_type AS t, COUNT(*) AS c
+           FROM `commission__list` cl
+          WHERE " . (empty($typeConds) ? '1=1' : implode(' AND ', $typeConds)) . "
+          GROUP BY cl.device_type",
+        \PDO::FETCH_ASSOC
+    );
+    foreach ($typeCountRows as $typeCountRow) {
+        $t = (string)$typeCountRow['t'];
+        if (isset($typeCounts[$t])) {
+            $typeCounts[$t] = (int)$typeCountRow['c'];
         }
     }
 
@@ -706,6 +776,7 @@ if ($restricted) {
         'hasNextPage' => (bool)$nextPageAvailable,
         'currentPage' => (int)$page,
         'counts'      => $counts,
+        'type_counts' => $typeCounts,
         'scope'       => [
             'isAdmin'    => (bool)$isAdmin,
             'restricted' => $restricted,

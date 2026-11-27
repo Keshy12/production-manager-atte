@@ -1,0 +1,129 @@
+# TODO — stan prac i co zostało do zrobienia
+
+Aktualizacja: 2026-11-27. Dokument pozwala ogarnąć stan bez czytania całej
+historii branchy. Sekcje: **Zrobione** / **Do zrobienia** (priorytet 1 = 2
+do zrobienia przed wypuszczeniem na produkcję).
+
+---
+
+## Zrobione
+
+### `/warehouse` (branch `feature/warehouse-redesign`)
+
+- Nowy szkielet strony (`warehouse-view.php` + `warehouse-ui.css`) w języku
+  wizualnym `rx-*`, lista renderowana w JS jako siatka CSS (nie `<table>`).
+- **Tryb administratora:** wszystkie magazyny, dwa widoki („Wg komponentów" /
+  „Wg magazynów"), kafelki typów z licznikami, rozwijany wiersz z podziałem
+  na magazyny wyrównanym do kolumn, korekta per magazyn oraz
+  „+ Korekta w innym magazynie" dla magazynów bez stanu tego komponentu.
+- **Tryb normalny:** wyłącznie magazyn zalogowanego użytkownika; pusty stan
+  („Brak przypisanego magazynu" / „Magazyn nieaktywny"), gdy magazynu nie ma
+  albo jest wyłączony.
+- **Bezpieczeństwo:** `warehouse-table.php` i `correct-warehouse.php` wymagają
+  sesji i sami wyznaczają zakres z `ViewMode`; użytkownik w trybie normalnym
+  dostaje **403** przy próbie korekty cudzego magazynu i **nic nie zapisuje**.
+- Dane: netto liczone wyłącznie w SQL (ujemne stany nie są obcinane), jedno
+  zapytanie z funkcjami okna na żądanie, zestaw wierszy = komponenty z
+  niezerowym netto (chyba że użytkownik filtruje jawnie).
+- `/profile/warehouse` wycofany (302 → `/warehouse`), moduł
+  `public_html/components/Profile/Warehouse/` usunięty.
+- Wydajność: indeks pokrywający `idx_wh_stock` na `inventory__*`
+  (`public_html/migrations/2026_11_27_warehouse_stock_index.sql`).
+  List admina: ~1,35 s → ~0,69 s (lokalnie, po indeksie).
+
+### `/commissions` (branch `feature/commissions-scoped-filters`)
+
+- Kafelki typów **SKU / THT / SMD** z licznikami, wielokrotny wybór,
+  „Wszystkie" czyści wybór; kolory z palety `dt-*` wspólnej dla całej
+  aplikacji.
+- **„Wszystkie komponenty" jako główny filtr** (wielokrotny wybór, opcje
+  pogrupowane wg typu z kolorowym znacznikiem), wyszukiwarka obok jako filtr
+  pomocniczy.
+- Backend `get-commissions.php` przyjmuje `device_types[]` i `devices[]`
+  (`"type:id"`), zwraca `type_counts`; stare `device_type`/`device_id`
+  działają dalej.
+- **Historia** naprawiona: kafelki typu i statusu w jednym rzędzie, czytelny
+  stan włączony/wyłączony, podsumowanie i górny pager w jednej linii,
+  styl paginacji jak na `/warehouse`, zniknęły puste i wyłączone pickery
+  „Urządzenie / Wersja / Laminat" (wersja i laminat tylko przy jednym
+  wybranym urządzeniu).
+
+---
+
+## Do zrobienia
+
+### Priorytet 1 — przed produkcją
+
+1. **Uruchomić indeks na produkcji.** Bez tego `/warehouse` ładuje się
+   ok. 2× wolniej (agregat skanuje ~200 tys. wierszy zamiast użyć indeksu
+   na kolumnie komponentu).
+
+   ```bash
+   mysql -u <uzytkownik> -p atte_ms < public_html/migrations/2026_11_27_warehouse_stock_index.sql
+   ```
+
+   Skrypt jest idempotentny (drugie uruchomienie nic nie robi), nie zmienia
+   danych i buduje indeks online (`LOCK=NONE`). Instrukcja wycofania
+   (`DROP INDEX`) jest w nagłówku pliku. Na produkcji warto w oknie
+   serwisowym — `inventory__sku` ma ~656 tys. wierszy.
+
+2. **Scalenie branchy.** `feature/warehouse-redesign` (przebudowa
+   `/warehouse` + migracja indeksu) i `feature/commissions-scoped-filters`
+   (przebudowa `/commissions`) to osobne gałęzie. Wybrać gałąź docelową
+   (np. `master`) i scalić w kolejności: najpierw warehouse, potem
+   commissions.
+
+### Priorytet 2 — dopracowanie
+
+3. **Kafelek „Łączna ilość" na `/warehouse`** — usunięty (suma różnych
+   komponentów, np. rezystory plus obudowy, nie niesie informacji). Decyzja
+   ostateczna do potwierdzenia; wariant alternatywny: pokazywać tylko w
+   widoku „Wg magazynów".
+
+4. **Pliki nieśledzone w repo** — `.opencode/` (notatki kontraktu i plan
+   testów ręcznych), `PRODUCT.md`, `.impeccable/` (raport audytu + config).
+   Zdecydować: commit czy usunąć.
+
+5. **`/commissions` — dwie rzeczy do potwierdzenia:**
+   - podsumowanie pokazuje „22 urządzenia", a w pickerze jest 20 pozycji —
+     najpewniej różnica między urządzeniami z anulowanymi zleceniami a
+     tymi z aktywnych; warto potwierdzić regułę;
+   - zakładka „Do wykonania" filtruje typ **po stronie klienta** (bez
+     żądania do serwera), a „Historia" wysyła `device_types[]` do serwera.
+     Warto ujednolicić albo opisać w kodzie.
+
+6. **Testy ręczne** — plan krok po kroku: `.opencode/warehouse-redesign-manual-test.md`
+   (25 punktów, w tym test bezpieczeństwa 403). Do przejścia w przeglądarce
+   na produkcyjnym koncie admina.
+
+### Priorytet 3 — jakość całej aplikacji (z audytu)
+
+7. **Trzy rzeczy P1 z audytu** (raport: `.impeccable/audit/`):
+   - menu „Admin", „Profil" i dzwonek powiadomień w `header.php` nie mają
+     `href` — nie da się do nich dotrzeć klawiaturą; przy okazji w `header.php`
+     jest zbędny znacznik `</a>`;
+   - jasny szary tekst (`--rx-faint`) ma kontrast 2,5:1 przy wymaganym 4,5:1 —
+     dotyczy m.in. wartości „0" na `/warehouse`;
+   - brak `aria-label` przy kilku ikonicznych przyciskach (paginacja
+     Archiwum, zamknięcie modali) i `alt` przy 6 obrazach (m.in. oznaczenia
+     THT na checkboxach).
+
+8. **Brak `DESIGN.md`** — opis systemu wizualnego (paleta `dt-*`, warstwa
+   `rx-*`, warstwa modułowa `cx-*`/`wh-*`) nie jest udokumentowany poza
+   `AGENTS.md`.
+
+---
+
+## Uwagi techniczne
+
+- **Baza to MariaDB 10.4**, nie MySQL. `LIMIT` wewnątrz `IN (subquery)` nie
+  działa (błąd 1235) — używaj tabeli pochodnej + `JOIN`.
+- **Indeks ma znaczenie:** `GROUP BY` po kolumnie komponentu musi iść po
+  indeksie na tej kolumnie; inaczej MariaDB skanuje ~200 tys. wierszy
+  z `Using temporary; Using filesort`. Endpoint wykrywa indeks przez
+  `information_schema` i używa go automatycznie (`FORCE INDEX`).
+- **Zakres danych liczy serwer**, z sesji (`ViewMode`), nigdy z requestu —
+  klient nie może poszerzyć swojego widoku jednym żądaniem.
+- **Negatywne stany są poprawne** — 271 par (komponent, magazyn) ma stan
+  poniżej zera. Nie obcinaj i nie odfiltrowuj.
+- **UI po polsku.** W JS tylko `let`/`const`, nigdy `var`.

@@ -2,30 +2,36 @@
 /**
  * Zlecenia produkcyjne — /commissions.
  *
- * Wygląd: ten sam język co /purchase/documents. receipts-ui.css to baza
- * (tylko do odczytu), commissions-ui.css dokłada to, co jest tylko tutaj
- * (grupa kafelków statusu, siatka kart, uwaga o zakresie widoczności).
+ * Wygląd: ten sam język co /purchase/documents i /warehouse. receipts-ui.css
+ * to baza (tylko do odczytu), commissions-ui.css dokłada to, co jest tylko
+ * tutaj. Kolory typów urządzeń (SKU / THT / SMD): header.css (.dt--*).
  *
- * Ten plik renderuje szkielet obu zakładek:
+ * Ten plik renderuje szkielet obu zakładek. W obu ten sam układ:
  *
- *   „Do wykonania" (#openPane) — własny, lekki pasek filtrów (#work*),
- *   linijka podsumowania i panel #workList. JS (commissions-work.js)
- *   wczytuje wszystkie otwarte zlecenia raz i filtruje je po stronie
- *   przeglądarki. Lista = wiersze urządzeń (szablony w
- *   commissions-work-templates.php); admin widzi je pogrupowane wg
- *   odbiorcy, zwykły użytkownik — bez odbiorcy.
+ *   1. kafelki typów (Wszystkie / SKU / THT / SMD — kilka naraz, liczniki),
+ *   2. pasek filtrów: „Wszystkie komponenty" (główny wybór, „typ:id",
+ *      tylko typy z kafelków) + wyszukiwarka obok + reszta filtrów;
+ *      wersja / laminat tylko przy jednym wybranym urządzeniu,
+ *   3. linijka podsumowania, 4. lista.
  *
- *   „Historia" (#historyPane) — pełny pasek filtrów po stronie serwera
- *   (ids bez zmian: czytają je też commissions-view-cancel.js i
- *   commissions-view-edit.js), kafelki statusu, paginacja, wiersze
- *   z commissions-row-template.php.
+ *   „Do wykonania" (#openPane) — JS (commissions-work.js) wczytuje wszystkie
+ *   otwarte zlecenia raz i filtruje je w przeglądarce. Lista = wiersze
+ *   urządzeń (szablony w commissions-work-templates.php); admin widzi je
+ *   pogrupowane wg odbiorcy, zwykły użytkownik — bez odbiorcy.
+ *
+ *   „Historia" (#historyPane) — filtry po stronie serwera, kafelki statusu
+ *   (Cała historia / Zwrócone / Anulowane) obok kafelków typów, podsumowanie
+ *   z górnym pagerem w jednej linii, pełny pager na dole (rx-pager),
+ *   wiersze z commissions-row-template.php. Identyfikatory czytane przez
+ *   commissions-view-cancel.js i -edit.js zostają (#type, #list__device,
+ *   #laminate, #version, #user, #state, #showCancelled, #transferFrom,
+ *   #transferTo, #priority, #groupTogether).
  *
  * Zakres widoczności dla użytkownika niebędącego adminem ustala backend
  * (get-commissions.php).
  */
 use Atte\DB\MsaDB;
 use Atte\Utils\ComponentRenderer\SelectRenderer;
-use Atte\Utils\ComponentRenderer\PaginationRenderer;
 
 $list__state = [
     'active' => 'Aktywne',
@@ -65,27 +71,38 @@ $submagazine_list = $MsaDB -> readIdName("magazine__list", "sub_magazine_id", "s
 
 $baseUrl = 'http://' . BASEURL;
 
-$currentPage = 1;
-$totalItems = 0;
-$itemsPerPage = 20;
+// Typy urządzeń w zleceniach (bez Parts — zleceń na Parts nie ma).
+$deviceTypeLabels = ['sku' => 'SKU', 'tht' => 'THT', 'smd' => 'SMD'];
 
-$paginationRenderer = new PaginationRenderer($currentPage, $totalItems, $itemsPerPage, [
-    'useAjax' => true,
-    'size' => 'sm',
-    'maxVisiblePages' => 5,
-    'showFirstLast' => true,
-    'showItemsInfo' => true,
-    'showPageSelect' => true,
-    'buttonClass' => 'btn-outline-primary',
-    'activeButtonClass' => 'btn-primary'
-]);
-
+/**
+ * Kafelki typów (Wszystkie / SKU / THT / SMD). Liczniki wypełnia JS.
+ * Kolor kafelka: klasa .dt--<typ> z header.css.
+ */
+$renderTypeCards = static function (string $id) use ($deviceTypeLabels): void {
+    ?>
+    <div class="rx-stats cx-filter-cards cx-type-cards" id="<?= $id ?>" role="group" aria-label="Filtr typu urządzenia">
+        <button type="button" class="rx-stat cx-filter-card cx-type-card cx-type-card--all is-active" data-type="all" aria-pressed="true"
+                title="Wszystkie typy urządzeń">
+            <span class="rx-stat-value" data-type-count>–</span>
+            <span class="rx-stat-label">Wszystkie</span>
+        </button>
+        <?php foreach ($deviceTypeLabels as $typeKey => $typeLabel): ?>
+            <button type="button" class="rx-stat cx-filter-card cx-type-card dt--<?= $typeKey ?>" data-type="<?= $typeKey ?>" aria-pressed="false"
+                    title="Pokaż lub ukryj zlecenia <?= $typeLabel ?>">
+                <span class="rx-stat-value" data-type-count>–</span>
+                <span class="rx-stat-label"><span class="dt-dot" aria-hidden="true"></span><?= $typeLabel ?></span>
+            </button>
+        <?php endforeach; ?>
+    </div>
+    <?php
+};
 ?>
 
 <link rel="stylesheet" href="<?= asset('public_html/components/purchases/receipts/receipts-ui.css') ?>">
 <link rel="stylesheet" href="<?= asset('public_html/components/Commissions/commissions-ui.css') ?>">
 
-<!-- Źródła danych dla wyboru urządzenia (czyta je JS) -->
+<!-- Źródła danych dla wyboru komponentów (czyta je JS: opcje wybranych
+     typów trafiają do #workComponents / #histComponents jako „typ:id"). -->
 <select id="list__sku" hidden>
     <?= $selectRenderer -> renderSKUBomSelect() ?>
 </select>
@@ -142,8 +159,9 @@ $paginationRenderer = new PaginationRenderer($currentPage, $totalItems, $itemsPe
         </li>
     </ul>
 
-    <!-- Pola zgodności wstecznej (czytane przez inne skrypty) — NIE są widocznym UI.
-         Typ i status ustawiają teraz segment typu i kafelki statusu. -->
+    <!-- Pola zgodności wstecznej (czytane przez commissions-view-cancel.js
+         i -edit.js) — NIE są widocznym UI. Ustawia je commissions-view-main.js
+         na podstawie kafelków i wyboru komponentów. -->
     <div class="d-none" aria-hidden="true">
         <select id="type" hidden>
             <option value=""></option>
@@ -151,47 +169,94 @@ $paginationRenderer = new PaginationRenderer($currentPage, $totalItems, $itemsPe
             <option value="tht">THT</option>
             <option value="smd">SMD</option>
         </select>
+        <!-- Id jedynego wybranego urządzenia w historii (pusty przy 0 lub >1). -->
+        <select id="list__device" hidden></select>
         <select id="state" multiple hidden>
             <?= $selectRenderer -> renderArraySelect($list__state) ?>
         </select>
         <input type="checkbox" id="showCancelled" hidden>
+
+        <!-- #transferFrom / #transferTo / #priority czytają inne skrypty
+             (cancel/edit) — zostają w DOM, ale nie są filtrami historii. -->
+        <div class="rx-tool" id="fromCell">
+            <select id="transferFrom" class="selectpicker" data-live-search="true"
+                    data-title="Z magazynu" data-style="rx-picker-btn" aria-label="Z magazynu"
+                    data-width="100%" data-container="#fromCell">
+                <?= $selectRenderer -> renderArraySelect($submagazine_list) ?>
+            </select>
+        </div>
+        <div class="rx-tool" id="toCell">
+            <select id="transferTo" class="selectpicker" data-live-search="true"
+                    data-title="Do magazynu" data-style="rx-picker-btn" aria-label="Do magazynu"
+                    data-width="100%" data-container="#toCell">
+                <?= $selectRenderer -> renderArraySelect($submagazine_list) ?>
+            </select>
+        </div>
+        <div class="rx-tool" id="priorityCell">
+            <select id="priority" class="selectpicker" multiple
+                    data-actions-box="true" data-selected-text-format="count > 1"
+                    data-title="Priorytet" data-style="rx-picker-btn" aria-label="Priorytet"
+                    data-width="100%" data-container="#priorityCell">
+                <?= $selectRenderer -> renderArraySelect($list__priority) ?>
+            </select>
+        </div>
     </div>
 
     <div class="tab-content">
 
         <!-- ===== Zakładka: Do wykonania ===== -->
         <!-- Wszystkie otwarte zlecenia wczytane raz; filtry działają od razu
-             w przeglądarce (commissions-work.js). Bez kafelków, paginacji
-             i zakresu dat. Wiersze urządzeń: commissions-work-templates.php. -->
+             w przeglądarce (commissions-work.js). Bez paginacji i zakresu
+             dat. Wiersze urządzeń: commissions-work-templates.php. -->
         <div class="tab-pane fade show active" id="openPane" role="tabpanel" aria-labelledby="openTabLink">
 
-            <div class="rx-toolbar cx-work-toolbar" role="search" aria-label="Filtry zleceń do wykonania">
-                <div class="rx-search cx-work-search">
+            <div class="rx-stat-groups cx-stat-groups" id="workHeader">
+                <div class="rx-stat-group cx-stat-group--types">
+                    <div class="rx-stat-group-head">
+                        <span class="rx-stat-group-label">Typ urządzenia</span>
+                        <span class="rx-stat-group-hint">Kliknij typ, aby go pokazać lub ukryć. Można wybrać kilka.</span>
+                    </div>
+                    <?php $renderTypeCards('workTypeCards'); ?>
+                </div>
+            </div>
+
+            <!-- AGENTS.md: data-width="100%" + data-container na komórce + min-width: 0 (.rx-tool) -->
+            <div class="rx-toolbar cx-toolbar cx-work-toolbar" role="search" aria-label="Filtry zleceń do wykonania">
+                <div class="rx-tool cx-tool--components" id="workComponentCell">
+                    <select id="workComponents" class="selectpicker" multiple
+                            data-live-search="true" data-live-search-placeholder="Szukaj urządzenia"
+                            data-none-results-text="Brak urządzeń dla „{0}”"
+                            data-actions-box="true" data-selected-text-format="count > 2"
+                            data-title="Wszystkie komponenty" data-style="rx-picker-btn"
+                            aria-label="Komponenty (urządzenia)"
+                            data-width="100%" data-container="#workComponentCell"></select>
+                </div>
+
+                <div class="rx-search cx-search--secondary">
                     <i class="bi bi-search" aria-hidden="true"></i>
                     <input type="search" id="workSearch" class="form-control form-control-sm"
-                           placeholder="Wpisz urządzenie, które wyprodukowałeś…"
+                           placeholder="Szukaj w nazwie i opisie"
                            aria-label="Szukaj urządzenia po nazwie lub opisie" autocomplete="off">
                 </div>
 
-                <div class="rx-seg" role="group" aria-label="Typ urządzenia" id="workTypeSeg">
-                    <button type="button" data-type="all" class="is-active" aria-pressed="true">Wszystkie</button>
-                    <button type="button" data-type="sku" aria-pressed="false">SKU</button>
-                    <button type="button" data-type="tht" aria-pressed="false">THT</button>
-                    <button type="button" data-type="smd" aria-pressed="false">SMD</button>
+                <!-- Wersja — tylko przy jednym wybranym urządzeniu z co najmniej dwiema wersjami. -->
+                <div class="rx-tool cx-tool--small d-none" id="workVersionCell">
+                    <select id="workVersion" class="selectpicker" data-title="Wersja" data-style="rx-picker-btn"
+                            aria-label="Wersja" data-width="100%" data-container="#workVersionCell"></select>
                 </div>
 
-                <!-- AGENTS.md: data-width="100%" + data-container na komórce + min-width: 0 (.rx-tool) -->
                 <?php if ($isAdmin): ?>
                     <!-- Filtr odbiorcy — tylko w trybie administratora. -->
-                    <div class="rx-tool<?= $viewMode === 'admin' ? '' : ' d-none' ?>" id="workReceiverCell">
+                    <div class="rx-tool cx-tool--receiver<?= $viewMode === 'admin' ? '' : ' d-none' ?>" id="workReceiverCell">
                         <select id="workReceiver" class="selectpicker" multiple data-live-search="true"
+                                data-none-results-text="Brak wyników dla „{0}”"
                                 data-actions-box="true" data-selected-text-format="count > 1"
                                 data-title="Odbiorca" data-style="rx-picker-btn" aria-label="Odbiorca"
                                 data-width="100%" data-container="#workReceiverCell"></select>
                     </div>
                 <?php endif; ?>
 
-                <div class="rx-tool" id="workPriorityCell">
+                <div class="rx-tool cx-tool--priority" id="workPriorityCell">
                     <select id="workPriority" class="selectpicker" multiple
                             data-actions-box="true" data-selected-text-format="count > 1"
                             data-title="Priorytet" data-style="rx-picker-btn" aria-label="Priorytet"
@@ -210,11 +275,13 @@ $paginationRenderer = new PaginationRenderer($currentPage, $totalItems, $itemsPe
                 </div>
             </div>
 
-            <div class="rx-filterbar cx-work-summary">
-                <span id="workSummary" aria-live="polite">Wczytywanie zleceń…</span>
-                <button type="button" class="rx-link-btn d-none" id="workClear">
-                    <i class="bi bi-x-circle"></i> Wyczyść filtry
-                </button>
+            <div class="rx-filterbar cx-filterbar cx-work-summary">
+                <div class="cx-summary">
+                    <span id="workSummary" aria-live="polite">Wczytywanie zleceń…</span>
+                    <button type="button" class="rx-link-btn d-none" id="workClear">
+                        <i class="bi bi-x-circle"></i> Wyczyść filtry
+                    </button>
+                </div>
             </div>
 
             <div class="rx-panel cx-panel cx-work-panel" id="workPanel">
@@ -226,31 +293,104 @@ $paginationRenderer = new PaginationRenderer($currentPage, $totalItems, $itemsPe
         <!-- ===== Zakładka: Historia ===== -->
         <div class="tab-pane fade" id="historyPane" role="tabpanel" aria-labelledby="historyTabLink">
 
-            <!-- Pasek filtrów historii — DWA POZIOMY (po stronie serwera).
-                 Poziom 1: to, czego używa się na co dzień — wyszukiwarka,
-                 typ urządzenia, zakres dat.
-                 Poziom 2: filtry precyzyjne — urządzenie, laminat/wersja,
-                 odbiorca (tylko w trybie administratora).
-                 Identyfikatory bez zmian — czytają je commissions-view-main.js,
-                 -cancel.js i -edit.js. -->
-            <div class="rx-toolbar cx-toolbar cx-toolbar--main" role="search" aria-label="Filtry historii zleceń">
-                <div class="cx-cell cx-cell--search" id="searchCell">
-                    <div class="rx-search">
-                        <i class="bi bi-search" aria-hidden="true"></i>
-                        <input type="search" id="search" class="form-control form-control-sm"
-                               placeholder="Urządzenie lub nr zlecenia"
-                               aria-label="Urządzenie lub numer zlecenia" autocomplete="off">
+            <!-- Kafelki: typ urządzenia | status. Obie grupy działają tak samo:
+                 kilka naraz, kafelek „Wszystkie" / „Cała historia" czyści wybór. -->
+            <div class="rx-stat-groups cx-stat-groups" id="histHeader">
+                <div class="rx-stat-group cx-stat-group--types">
+                    <div class="rx-stat-group-head">
+                        <span class="rx-stat-group-label">Typ urządzenia</span>
+                        <span class="rx-stat-group-hint">Kliknij typ, aby go pokazać lub ukryć. Można wybrać kilka.</span>
                     </div>
+                    <?php $renderTypeCards('histTypeCards'); ?>
                 </div>
 
-                <div class="cx-cell" id="typeSegCell">
-                    <div class="rx-seg" role="group" aria-label="Typ zlecenia" id="typeSeg">
-                        <button type="button" data-type="all" class="is-active" aria-pressed="true">Wszystkie</button>
-                        <button type="button" data-type="sku" aria-pressed="false">SKU</button>
-                        <button type="button" data-type="tht" aria-pressed="false">THT</button>
-                        <button type="button" data-type="smd" aria-pressed="false">SMD</button>
+                <div class="rx-stat-group cx-stat-group--status">
+                    <div class="rx-stat-group-head">
+                        <span class="rx-stat-group-label">Status</span>
+                        <span class="rx-stat-group-hint">Kliknij status, aby zawęzić listę.</span>
+                    </div>
+                    <div class="rx-stats cx-filter-cards cx-status-cards" id="histStats" role="group" aria-label="Historia zleceń według statusu">
+                        <button type="button" class="rx-stat cx-filter-card cx-status-card cx-status-card--all is-active" data-stat="all" aria-pressed="true"
+                                title="Zwrócone i anulowane">
+                            <span class="rx-stat-value" data-stat-value>–</span>
+                            <span class="rx-stat-label">Cała historia</span>
+                        </button>
+                        <button type="button" class="rx-stat cx-filter-card cx-status-card cx-status-card--returned" data-stat="returned" aria-pressed="false"
+                                title="Zlecenia zwrócone zleceniodawcy">
+                            <span class="rx-stat-value" data-stat-value>–</span>
+                            <span class="rx-stat-label"><span class="cx-status-dot" aria-hidden="true"></span>Zwrócone</span>
+                        </button>
+                        <button type="button" class="rx-stat cx-filter-card cx-status-card cx-status-card--cancelled" data-stat="cancelled" aria-pressed="false"
+                                title="Zlecenia anulowane">
+                            <span class="rx-stat-value" data-stat-value>–</span>
+                            <span class="rx-stat-label"><span class="cx-status-dot" aria-hidden="true"></span>Anulowane</span>
+                        </button>
                     </div>
                 </div>
+            </div>
+
+            <!-- Pasek filtrów historii (po stronie serwera).
+                 Wiersz 1: co — komponenty (główny wybór), wyszukiwarka,
+                 laminat / wersja (tylko przy jednym urządzeniu), odbiorca.
+                 Wiersz 2: kiedy — zakres dat, szybkie zakresy, grupowanie. -->
+            <div class="rx-toolbar cx-toolbar cx-toolbar--main" role="search" aria-label="Filtry historii zleceń">
+                <!-- AGENTS.md: data-width="100%" + data-container na komórce + min-width: 0 -->
+                <div class="rx-tool cx-tool--components" id="histComponentCell">
+                    <select id="histComponents" class="selectpicker" multiple
+                            data-live-search="true" data-live-search-placeholder="Szukaj urządzenia"
+                            data-none-results-text="Brak urządzeń dla „{0}”"
+                            data-actions-box="true" data-selected-text-format="count > 2"
+                            data-title="Wszystkie komponenty" data-style="rx-picker-btn"
+                            aria-label="Komponenty (urządzenia)"
+                            data-width="100%" data-container="#histComponentCell"></select>
+                </div>
+
+                <div class="rx-search cx-search--secondary" id="searchCell">
+                    <i class="bi bi-search" aria-hidden="true"></i>
+                    <input type="search" id="search" class="form-control form-control-sm"
+                           placeholder="Urządzenie lub nr zlecenia"
+                           aria-label="Urządzenie lub numer zlecenia" autocomplete="off">
+                </div>
+
+                <!-- Laminat (SMD) i wersja — tylko przy jednym wybranym urządzeniu
+                     i tylko, gdy jest z czego wybierać. -->
+                <div class="rx-tool cx-tool--small d-none" id="laminateCell">
+                    <select id="laminate" class="selectpicker" data-title="Laminat" data-style="rx-picker-btn"
+                            aria-label="Laminat" data-width="100%" data-container="#laminateCell"></select>
+                </div>
+
+                <div class="rx-tool cx-tool--small d-none" id="versionCell">
+                    <select id="version" class="selectpicker" data-title="Wersja" data-style="rx-picker-btn"
+                            aria-label="Wersja" data-width="100%" data-container="#versionCell"></select>
+                </div>
+
+                <!-- Odbiorca — widoczny TYLKO w trybie administratora
+                     (JS przełącza #userCell przy zmianie trybu). Element zostaje
+                     w DOM, bo czytają go commissions-view-cancel.js i -edit.js. -->
+                <div class="rx-tool cx-tool--receiver<?= $viewMode === 'admin' ? '' : ' d-none' ?>" id="userCell">
+                    <select id="user" class="selectpicker" multiple data-live-search="true"
+                            data-none-results-text="Brak wyników dla „{0}”"
+                            data-actions-box="true" data-selected-text-format="count > 1"
+                            data-title="Zlecono dla" data-style="rx-picker-btn" aria-label="Zlecono dla"
+                            data-hide-disabled="true" data-width="100%" data-container="#userCell">
+                        <?php foreach($users_name as $id => $name) {
+                            $surname = $users_surname[$id];
+                            $submag = $users_submag[$id];
+                            echo "<option data-submag-id=\"$submag\" value=\"$id\">".$name." ".$surname."</option>";
+                        }  ?>
+                    </select>
+                </div>
+
+                <div class="rx-toolbar-end">
+                    <button type="button" id="refreshCommissions" class="btn btn-sm rx-btn-quiet" title="Wczytaj listę ponownie">
+                        <i class="bi bi-arrow-clockwise rx-spin-icon"></i>
+                        <span class="d-none d-sm-inline">Odśwież</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="rx-toolbar cx-toolbar cx-toolbar--sub" aria-label="Okres i grupowanie">
+                <span class="cx-toolbar-label">Utworzone</span>
 
                 <div class="cx-cell" id="dateRangeCell">
                     <div class="rx-daterange" id="dateRange" title="Data utworzenia zlecenia">
@@ -278,103 +418,18 @@ $paginationRenderer = new PaginationRenderer($currentPage, $totalItems, $itemsPe
                             <label class="custom-control-label" for="groupTogether">Grupuj identyczne</label>
                         </div>
                     </div>
-                    <button type="button" id="refreshCommissions" class="btn btn-sm rx-btn-quiet" title="Wczytaj listę ponownie">
-                        <i class="bi bi-arrow-clockwise rx-spin-icon"></i>
-                        <span class="d-none d-sm-inline">Odśwież</span>
+                </div>
+            </div>
+
+            <!-- Podsumowanie + „Wyczyść filtry" po lewej, kompaktowy pager po prawej. -->
+            <div class="rx-filterbar cx-filterbar cx-hist-filterbar">
+                <div class="cx-summary">
+                    <span id="histSummary" aria-live="polite">Wczytywanie historii…</span>
+                    <button type="button" class="rx-link-btn d-none" id="clearFilters">
+                        <i class="bi bi-x-circle"></i> Wyczyść filtry
                     </button>
                 </div>
-            </div>
-
-            <!-- Poziom 2: filtry precyzyjne. -->
-            <div class="rx-toolbar cx-toolbar cx-toolbar--sub" role="search" aria-label="Filtry szczegółowe historii">
-                <span class="cx-toolbar-label">Precyzyjne filtry</span>
-
-                <!-- AGENTS.md: data-width="100%" + data-container na komórce + min-width: 0 -->
-                <div class="rx-tool cx-tool--device" id="deviceCell">
-                    <select id="list__device" class="selectpicker" data-live-search="true"
-                            data-title="Urządzenie" data-style="rx-picker-btn" aria-label="Urządzenie"
-                            data-width="100%" data-container="#deviceCell" disabled></select>
-                </div>
-
-                <div class="rx-tool cx-tool--small" id="laminateCell">
-                    <select id="laminate" class="selectpicker" data-title="Laminat" data-style="rx-picker-btn"
-                            aria-label="Laminat" data-width="100%" data-container="#laminateCell" disabled></select>
-                </div>
-
-                <div class="rx-tool cx-tool--small" id="versionCell">
-                    <select id="version" class="selectpicker" data-title="Wersja" data-style="rx-picker-btn"
-                            aria-label="Wersja" data-width="100%" data-container="#versionCell" disabled></select>
-                </div>
-
-                <!-- Odbiorca — widoczny TYLKO w trybie administratora
-                     (JS przełącza #userCell przy zmianie trybu). W trybie
-                     normalnym zlecenia i tak są ograniczone do własnych, więc
-                     filtr odbiorcy niczego by nie zawęził. Element zostaje
-                     w DOM, bo czytają go commissions-view-cancel.js
-                     i -edit.js. -->
-                <div class="rx-tool cx-tool--receiver<?= $viewMode === 'admin' ? '' : ' d-none' ?>" id="userCell">
-                    <select id="user" class="selectpicker" multiple data-live-search="true"
-                            data-actions-box="true" data-selected-text-format="count > 1"
-                            data-title="Zlecono dla" data-style="rx-picker-btn" aria-label="Zlecono dla"
-                            data-hide-disabled="true" data-width="100%" data-container="#userCell">
-                        <?php foreach($users_name as $id => $name) {
-                            $surname = $users_surname[$id];
-                            $submag = $users_submag[$id];
-                            echo "<option data-submag-id=\"$submag\" value=\"$id\">".$name." ".$surname."</option>";
-                        }  ?>
-                    </select>
-                </div>
-
-                <!-- Powierzchnia zgodności: #transferFrom / #transferTo / #priority czytają inne
-                     skrypty (cancel/edit), więc zostają w DOM — ale są zawsze ukryte. -->
-                <div class="rx-tool d-none" id="fromCell">
-                    <select id="transferFrom" class="selectpicker" data-live-search="true"
-                            data-title="Z magazynu" data-style="rx-picker-btn" aria-label="Z magazynu"
-                            data-width="100%" data-container="#fromCell">
-                        <?= $selectRenderer -> renderArraySelect($submagazine_list) ?>
-                    </select>
-                </div>
-
-                <div class="rx-tool d-none" id="toCell">
-                    <select id="transferTo" class="selectpicker" data-live-search="true"
-                            data-title="Do magazynu" data-style="rx-picker-btn" aria-label="Do magazynu"
-                            data-width="100%" data-container="#toCell">
-                        <?= $selectRenderer -> renderArraySelect($submagazine_list) ?>
-                    </select>
-                </div>
-
-                <div class="rx-tool d-none" id="priorityCell">
-                    <select id="priority" class="selectpicker" multiple
-                            data-actions-box="true" data-selected-text-format="count > 1"
-                            data-title="Priorytet" data-style="rx-picker-btn" aria-label="Priorytet"
-                            data-width="100%" data-container="#priorityCell">
-                        <?= $selectRenderer -> renderArraySelect($list__priority) ?>
-                    </select>
-                </div>
-            </div>
-
-            <div class="cx-clear-row">
-                <button type="button" class="rx-link-btn d-none" id="clearFilters">
-                    <i class="bi bi-x-circle"></i> Wyczyść filtry
-                </button>
-            </div>
-
-            <div class="rx-stats cx-stats" id="histStats" role="group" aria-label="Historia zleceń według statusu">
-                <button type="button" class="rx-stat cx-stat--returned" data-stat="returned" aria-pressed="false"
-                        title="Zwrócone — zlecenia zwrócone zleceniodawcy">
-                    <span class="rx-stat-value" data-stat-value>–</span>
-                    <span class="cx-stat-foot"><span class="rx-stat-label">Zwrócone</span></span>
-                </button>
-                <button type="button" class="rx-stat cx-stat--cancelled" data-stat="cancelled" aria-pressed="false"
-                        title="Anulowane — zlecenia anulowane">
-                    <span class="rx-stat-value" data-stat-value>–</span>
-                    <span class="cx-stat-foot"><span class="rx-stat-label">Anulowane</span></span>
-                </button>
-            </div>
-
-            <div class="rx-filterbar cx-filterbar">
-                <div class="cx-summary"><span id="histSummary">Wczytywanie historii…</span></div>
-                <div id="histPaginationTop"></div>
+                <div id="histPaginationTop" class="cx-pager-top"></div>
             </div>
 
             <div class="rx-panel cx-panel" id="histPanel">
@@ -382,18 +437,10 @@ $paginationRenderer = new PaginationRenderer($currentPage, $totalItems, $itemsPe
                 <div id="histList" class="cx-list cx-list--rows"></div>
             </div>
 
-            <div id="histPaginationBottom"></div>
+            <div id="histPaginationBottom" class="cx-pager-bottom"></div>
         </div>
     </div>
 </div>
-
-<script>
-    const PAGINATION_CONFIG = {
-        itemsPerPage: <?= $itemsPerPage ?>,
-        currentPage: 1,
-        totalItems: 0
-    };
-</script>
 
 <script src="<?= asset('public_html/components/Commissions/commissions-view-renderer.js') ?>"></script>
 <script src="<?= asset('public_html/components/Commissions/commissions-work.js') ?>"></script>

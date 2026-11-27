@@ -39,7 +39,7 @@
              title="Pokaż / ukryj zlecenia tego urządzenia">
             <span class="cx-wd-chevron" aria-hidden="true"><i class="bi bi-chevron-right"></i></span>
 
-            <span class="cx-type-badge cx-wd-type" data-type="${deviceType}">${deviceTypeLabel}</span>
+            <span class="dt-badge dt--${deviceType} cx-wd-type">${deviceTypeLabel}</span>
 
             <div class="cx-wd-main">
                 <div class="cx-wd-name">${deviceName}</div>

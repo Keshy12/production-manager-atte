@@ -6,20 +6,25 @@
  * Zakładki:
  *   • „Do wykonania" (open)    — cała logika w commissions-work.js
  *                                (CommissionsWork; filtry po stronie klienta)
- *   • „Historia"    (history)  — zlecenia zwrócone + anulowane; pasek filtrów
- *                                z serwerem jest wewnątrz #historyPane
+ *   • „Historia"    (history)  — zlecenia zwrócone + anulowane; filtry
+ *                                po stronie serwera, wszystko w #historyPane
  *
- * Odpowiada za:
- *   • stan filtrów historii (kafelki statusów, segment typu urządzenia,
- *     magazyny, zleceniobiorcy, wyszukiwarka, zakres dat, grupowanie)
- *   • pilnowanie, żeby ukryte inputy (#type, #state, #showCancelled)
- *     trzymały się reszty filtrów — czytają je commissions-view-cancel.js
- *     i commissions-view-edit.js
- *   • zależne listy urządzeń (urządzenie → laminat → wersja)
- *   • przełączanie zakładek (open → CommissionsWork, history → renderer)
+ * Odpowiada za (Historia):
+ *   • kafelki typów (#histTypeCards: Wszystkie / SKU / THT / SMD — kilka
+ *     naraz, „Wszystkie" czyści wybór) i kafelki statusu (#histStats:
+ *     Cała historia / Zwrócone / Anulowane — ta sama zasada),
+ *   • wybór „Wszystkie komponenty" (#histComponents, wartości „typ:id",
+ *     tylko typy wybrane na kafelkach),
+ *   • laminat / wersja (#laminate, #version) — widoczne TYLKO przy jednym
+ *     wybranym urządzeniu i tylko wtedy, gdy jest z czego wybierać,
+ *   • odbiorcy, wyszukiwarka, zakres dat, grupowanie,
+ *   • ukryte inputy (#type, #list__device, #state, #showCancelled) —
+ *     czytają je commissions-view-cancel.js i commissions-view-edit.js,
+ *   • przełączanie zakładek (open → CommissionsWork, history → renderer).
  *
  * Renderowanie historii, paginacji, liczników i podsumowania jest w
- * commissions-view-renderer.js.
+ * commissions-view-renderer.js (tam też wspólne pomocnicze dla kafelków
+ * typów i wyboru komponentów: commissionsBuildDeviceOptions itd.).
  */
 
 // ---- Stan globalny ------------------------------------------------------
@@ -27,8 +32,14 @@
 // Aktywna zakładka: 'open' (Do wykonania) | 'history' (Historia).
 let commissionsActivePane = 'open';
 
-// Aktualny typ urządzenia w historii: 'all' | 'sku' | 'tht' | 'smd'.
-let commissionsDeviceType = 'all';
+// Historia: typy wybrane na kafelkach ([] = wszystkie).
+let commissionsHistoryTypes = [];
+
+// Historia: statusy wybrane na kafelkach ([] = cała historia).
+let commissionsHistoryStatus = [];
+
+// Historia: klucz „typ:id" urządzenia, dla którego zbudowano laminat/wersję.
+let commissionsSingleDeviceKey = '';
 
 // Timer zwłoki dla wyszukiwarki historii.
 let commissionsSearchTimer = null;
@@ -52,17 +63,10 @@ const COMMISSIONS_PANE_DEFAULT_STATES = {
     history: ['returned', 'cancelled']
 };
 
-// Bieżące zestawy statusów — niezależne dla każdej zakładki.
+// Bieżące zestawy statusów wysyłane do serwera — niezależne dla każdej zakładki.
 const commissionsPaneStates = {
     open: COMMISSIONS_PANE_DEFAULT_STATES.open.slice(),
     history: COMMISSIONS_PANE_DEFAULT_STATES.history.slice()
-};
-
-// Awaryjne podmienniki komórek (gdy w markupie nie ma wrappera).
-const COMMISSIONS_CELL_FALLBACKS = {
-    '#dateRangeCell': '#dateRange',
-    '#rangeSegCell': '#rangeSeg',
-    '#groupToggleCell': '.cx-group-toggle'
 };
 
 // Opis zakładki historii dla renderera.
@@ -70,6 +74,7 @@ const COMMISSIONS_PANE_CONFIG = {
     history: {
         key: 'history',
         pane: '#historyPane',
+        scrollAnchor: '#histHeader',
         list: '#histList',
         status: '#histStatus',
         panel: '#histPanel',
@@ -91,6 +96,15 @@ const COMMISSIONS_PANE_CONFIG = {
         states: COMMISSIONS_PANE_DEFAULT_STATES.history.slice(),
         getStates: function () {
             return getPaneStates('history');
+        },
+        getDeviceTypes: function () {
+            return commissionsHistoryTypes.slice();
+        },
+        getDevices: function () {
+            return readHistoryDevices();
+        },
+        onResponse: function (data) {
+            renderHistoryCounts(data);
         }
     }
 };
@@ -142,6 +156,7 @@ function applyModeToUi(mode) {
 $(document).on('viewmode:change', function (e) {
     const mode = (e.detail && e.detail.mode) || 'normal';
     applyModeToUi(mode);
+    syncFilterUi();
 
     if (window.CommissionsWork) {
         window.CommissionsWork.reload();
@@ -194,7 +209,26 @@ function loadHistoryBadge() {
         if (!res || !res.counts) return;
         const n = (parseInt(res.counts.returned, 10) || 0) + (parseInt(res.counts.cancelled, 10) || 0);
         $('#historyCountBadge').text(n);
+    })
+    .fail(function () {
+        // Odznaczka to tylko podpowiedź — błąd pokaże pełne wczytanie historii.
     });
+}
+
+/**
+ * Liczniki po odpowiedzi serwera: kafelki typów (type_counts) i kafelek
+ * „Cała historia" (suma zwróconych i anulowanych).
+ */
+function renderHistoryCounts(data) {
+    if (data && data.typeCounts) {
+        commissionsRenderTypeCounts($('#histTypeCards'), data.typeCounts);
+    }
+
+    const counts = (data && data.counts) || {};
+    const all = (parseInt(counts.returned, 10) || 0) + (parseInt(counts.cancelled, 10) || 0);
+    const $all = $('#histStats [data-stat="all"]');
+    $all.find('[data-stat-value]').text(String(all));
+    $all.toggleClass('is-zero', all === 0);
 }
 
 // =====================================================================
@@ -212,6 +246,7 @@ function initializeBootstrapComponents() {
     $('.selectpicker').each(function () {
         const $t = $(this);
         if ($t.next('.bootstrap-select').length > 0) return;
+        if ($t.parent().hasClass('bootstrap-select')) return;
         try {
             $t.selectpicker();
         } catch (err) {
@@ -229,7 +264,7 @@ function refreshPicker($el) {
 
     $el.each(function () {
         const $t = $(this);
-        if (!$t.hasClass('selectpicker') && $t.next('.bootstrap-select').length === 0) return;
+        if (!$t.hasClass('selectpicker') && !$t.parent().hasClass('bootstrap-select')) return;
         try {
             $t.selectpicker('refresh');
         } catch (err) {
@@ -245,6 +280,7 @@ function refreshPicker($el) {
 /**
  * Dopełnienie ukrytych inputów, których czytają inne pliki:
  *   #type          — ukryty select: ''|sku|tht|smd
+ *   #list__device  — ukryty select: id urządzenia (tylko przy jednym urządzeniu)
  *   #state         — ukryty select multiple: active|completed|returned|cancelled
  *   #showCancelled — ukryty checkbox
  */
@@ -267,22 +303,14 @@ function ensureLegacyInputs() {
     }
 }
 
-function setHiddenType(value) {
-    const $type = $('#type');
-    if (!$type.length) return;
-    $type.val(value);
-    if ($type.val() === null) $type.val('');
-    refreshPicker($type);
-}
-
 /**
  * Synchronizacja ukrytych inputów ze stanem AKTYWNEJ zakładki.
  *
  * #state         — zestaw statusów aktywnej zakładki
- *                  (open: active+completed; history: zestaw historii)
  * #showCancelled — zaznaczone ⇔ w zestawie jest 'cancelled'
- * #type          — typ urządzenia historii (w „Do wykonania" pusty:
- *                  tam typ filtruje klient)
+ * #type          — w historii: typ jednego urządzenia albo jedyny wybrany
+ *                  typ; w „Do wykonania" pusty (tam filtruje klient)
+ * #list__device  — w historii: id jedynego wybranego urządzenia
  */
 function syncLegacyInputs() {
     const states = getPaneStates(commissionsActivePane);
@@ -290,15 +318,30 @@ function syncLegacyInputs() {
     const $state = $('#state');
     if ($state.length) {
         $state.val(states);
-        refreshPicker($state);
     }
 
     $('#showCancelled').prop('checked', states.indexOf('cancelled') !== -1);
 
+    let type = '';
+    let deviceId = '';
+
     if (commissionsActivePane === 'history') {
-        setHiddenType(commissionsDeviceType === 'all' ? '' : commissionsDeviceType);
-    } else {
-        setHiddenType('');
+        const single = singleHistoryDevice();
+        if (single) {
+            type = single.type;
+            deviceId = String(single.id);
+        } else if (commissionsHistoryTypes.length === 1) {
+            type = commissionsHistoryTypes[0];
+        }
+    }
+
+    $('#type').val(type);
+    if ($('#type').val() === null) $('#type').val('');
+
+    const $device = $('#list__device');
+    $device.empty();
+    if (deviceId !== '') {
+        $device.append($('<option>', { value: deviceId, text: deviceId }).prop('selected', true));
     }
 }
 
@@ -311,15 +354,208 @@ function getPaneStates(key) {
 }
 
 /**
- * Ustawienie zestawu statusów danej zakładki + odświeżenie kafelków.
- * Ukryte inputy aktualizujemy tylko wtedy, gdy to aktywna zakładka.
+ * Ustawienie zestawu statusów danej zakładki. Ukryte inputy aktualizujemy
+ * tylko wtedy, gdy to aktywna zakładka.
  */
 function setPaneStates(key, states) {
     commissionsPaneStates[key] = states.slice();
-    syncTiles(key, commissionsPaneStates[key]);
 
     if (key === commissionsActivePane) {
         syncLegacyInputs();
+    }
+}
+
+/**
+ * Wybór statusów z kafelków → zestaw wysyłany do serwera
+ * (pusty wybór = cała historia: zwrócone + anulowane).
+ */
+function applyHistoryStatus(selection) {
+    const allowed = COMMISSIONS_PANE_DEFAULT_STATES.history;
+    const list = allowed.filter(function (s) { return selection.indexOf(s) !== -1; });
+
+    // Oba statusy zaznaczone = cała historia.
+    commissionsHistoryStatus = (list.length === allowed.length) ? [] : list;
+    setPaneStates('history', commissionsHistoryStatus.length ? commissionsHistoryStatus : allowed);
+}
+
+// =====================================================================
+// Historia — urządzenia (wybór komponentów, laminat, wersja)
+// =====================================================================
+
+function readHistoryDevices() {
+    const raw = $('#histComponents').val();
+    const list = Array.isArray(raw) ? raw : (raw ? [raw] : []);
+    return list.map(String).filter(function (v) { return commissionsParseDevice(v) !== null; });
+}
+
+function singleHistoryDevice() {
+    const devices = readHistoryDevices();
+    return devices.length === 1 ? commissionsParseDevice(devices[0]) : null;
+}
+
+/**
+ * Opcje wyboru komponentów historii — tylko typy wybrane na kafelkach.
+ * Wybór z typów, które zniknęły z listy, wypada.
+ */
+function rebuildHistoryComponents() {
+    const select = document.getElementById('histComponents');
+    if (!select) return;
+
+    commissionsBuildDeviceOptions(select, commissionsHistoryTypes, readHistoryDevices());
+    refreshPicker($('#histComponents'));
+    applySingleDeviceCells();
+}
+
+/**
+ * Wersje z payloadu BOM-u. Format zależy od źródła:
+ *   { "0": "v1.0" }        — lista wersji (JSON_FORCE_OBJECT)
+ *   { "12": ["v1.0"] }     — mapa id → [nazwa]
+ * Wartość null oznacza wersję „n/d".
+ */
+function versionEntries(possibleVersions) {
+    const entries = [];
+    if (!possibleVersions || typeof possibleVersions !== 'object') return entries;
+
+    const seen = Object.create(null);
+    const values = Array.isArray(possibleVersions)
+        ? possibleVersions
+        : Object.keys(possibleVersions).map(function (key) { return possibleVersions[key]; });
+
+    values.forEach(function (v) {
+        const label = versionLabel(v);
+        if (seen[label]) return;
+        seen[label] = true;
+        entries.push(label);
+    });
+
+    return entries;
+}
+
+function versionLabel(value) {
+    if (value === null || value === undefined || value === '') return 'n/d';
+    if (Array.isArray(value)) {
+        const first = value[0];
+        return (first === null || first === undefined || first === '') ? 'n/d' : String(first);
+    }
+    return String(value);
+}
+
+function parseJsonData(raw) {
+    if (!raw) return null;
+    if (typeof raw === 'object') return raw;
+    try {
+        return JSON.parse(String(raw));
+    } catch (err) {
+        return null;
+    }
+}
+
+/**
+ * Pole wersji: pierwsza opcja „Wszystkie wersje" (brak filtra). Widoczne
+ * tylko, gdy są co najmniej dwie wersje — przy jednej nie ma wyboru.
+ */
+function fillVersionCell(possibleVersions) {
+    const $version = $('#version');
+    const previous = String($version.val() || '');
+    const entries = versionEntries(possibleVersions);
+
+    $version.empty();
+    $version.append($('<option>', { value: '', text: 'Wszystkie wersje' }));
+    entries.forEach(function (label) {
+        $version.append($('<option>', { value: label, text: label }));
+    });
+
+    const show = entries.length >= 2;
+    $version.val(show && entries.indexOf(previous) !== -1 ? previous : '');
+    $('#versionCell').toggleClass('d-none', !show);
+    refreshPicker($version);
+}
+
+function hideVersionCell() {
+    $('#version').empty().val('');
+    $('#versionCell').addClass('d-none');
+    refreshPicker($('#version'));
+}
+
+/**
+ * Pole laminatu (SMD): „Wszystkie laminaty" + laminaty urządzenia.
+ * Widoczne przy co najmniej dwóch laminatach.
+ */
+function fillLaminateCell(possibleLaminates) {
+    const $laminate = $('#laminate');
+    $laminate.empty();
+    $laminate.append($('<option>', { value: '', text: 'Wszystkie laminaty' }));
+
+    const map = (possibleLaminates && typeof possibleLaminates === 'object') ? possibleLaminates : {};
+    const ids = Object.keys(map);
+
+    ids.forEach(function (laminateId) {
+        const entry = map[laminateId] || {};
+        // JSON_FORCE_OBJECT: { "0": nazwa, "versions": {...}, "bomIds": {...} }
+        const name = (Array.isArray(entry) ? entry[0] : (entry['0'] !== undefined ? entry['0'] : entry))
+            || ('Laminat #' + laminateId);
+        const versions = (entry && entry.versions) ? entry.versions : {};
+
+        $laminate.append($('<option>', {
+            value: laminateId,
+            text: String(name),
+            'data-jsonversions': JSON.stringify(versions)
+        }));
+    });
+
+    $laminate.val(ids.length === 1 ? ids[0] : '');
+    $('#laminateCell').toggleClass('d-none', ids.length < 2);
+    refreshPicker($laminate);
+}
+
+function hideLaminateCell() {
+    $('#laminate').empty().val('');
+    $('#laminateCell').addClass('d-none');
+    refreshPicker($('#laminate'));
+}
+
+/**
+ * Wersje dla bieżącego stanu SMD: wybrany (albo jedyny) laminat → jego
+ * wersje; bez laminatu wersji nie pokazujemy.
+ */
+function fillSmdVersions() {
+    const $opt = $('#laminate option:selected');
+    if (!$opt.length || $opt.val() === '') {
+        hideVersionCell();
+        return;
+    }
+    fillVersionCell(parseJsonData($opt.attr('data-jsonversions')));
+}
+
+/**
+ * Laminat / wersja — tylko przy JEDNYM wybranym urządzeniu (inaczej
+ * ukryte, nigdy puste i zablokowane). Przebudowa tylko, gdy zmieniło się
+ * samo urządzenie — wybór laminatu/wersji tego samego urządzenia zostaje.
+ */
+function applySingleDeviceCells() {
+    const single = singleHistoryDevice();
+    const key = single ? single.type + ':' + single.id : '';
+
+    if (key === commissionsSingleDeviceKey) return;
+    commissionsSingleDeviceKey = key;
+
+    if (!single) {
+        hideLaminateCell();
+        hideVersionCell();
+        return;
+    }
+
+    const $opt = $('#histComponents option').filter(function () { return this.value === key; }).first();
+
+    // Nowe urządzenie — wybór wersji poprzedniego nie ma znaczenia.
+    $('#version').empty();
+
+    if (single.type === 'smd') {
+        fillLaminateCell(parseJsonData($opt.attr('data-jsonlaminates')));
+        fillSmdVersions();
+    } else {
+        hideLaminateCell();
+        fillVersionCell(parseJsonData($opt.attr('data-jsonversions')));
     }
 }
 
@@ -328,14 +564,16 @@ function setPaneStates(key, states) {
 // =====================================================================
 
 /**
- * Domyślny stan filtrów historii: puste filtry, oba statusy włączone,
+ * Domyślny stan filtrów historii: puste filtry, cała historia,
  * zakres ostatnich 90 dni.
  */
 function applyDefaultFilters() {
     commissionsPaneStates.open = COMMISSIONS_PANE_DEFAULT_STATES.open.slice();
-    commissionsPaneStates.history = COMMISSIONS_PANE_DEFAULT_STATES.history.slice();
+    commissionsHistoryTypes = [];
+    applyHistoryStatus([]);
 
-    setDeviceType('all');
+    $('#histComponents').val([]);
+    rebuildHistoryComponents();
 
     $('#transferFrom').val('');
     $('#transferTo').val('');
@@ -365,22 +603,13 @@ function applyDefaultDateRange() {
  * przycisku „Wyczyść filtry")
  */
 function isHistoryDefaultState() {
-    const states = getPaneStates('history').slice().sort();
-    const defaults = COMMISSIONS_PANE_DEFAULT_STATES.history.slice().sort();
-
-    if (states.length !== defaults.length) return false;
-    for (let i = 0; i < states.length; i++) {
-        if (states[i] !== defaults[i]) return false;
-    }
-
-    if (commissionsDeviceType !== 'all') return false;
+    if (commissionsHistoryStatus.length > 0) return false;
+    if (commissionsHistoryTypes.length > 0) return false;
+    if (readHistoryDevices().length > 0) return false;
     if (String($('#transferFrom').val() || '') !== '') return false;
     if (String($('#transferTo').val() || '') !== '') return false;
-    if (($('#user').val() || []).length > 0) return false;
+    if (window.CommissionsMode.isAdmin() && ($('#user').val() || []).length > 0) return false;
     if (String($('#search').val() || '').trim() !== '') return false;
-    if (String($('#list__device').val() || '') !== '') return false;
-    if (String($('#laminate').val() || '') !== '') return false;
-    if (String($('#version').val() || '') !== '') return false;
     if ($('#groupTogether').prop('checked')) return false;
 
     if (String($('#dateTo').val() || '') !== '') return false;
@@ -394,12 +623,13 @@ function isHistoryDefaultState() {
  * przycisk czyszczenia). Wywoływane po każdej zmianie filtra.
  */
 function syncFilterUi() {
-    syncTiles('history', getPaneStates('history'));
+    syncHistoryTiles();
+    commissionsSyncTypeCards($('#histTypeCards'), commissionsHistoryTypes);
 
-    $('#typeSeg [data-type]').each(function () {
-        const on = $(this).attr('data-type') === commissionsDeviceType;
-        $(this).toggleClass('is-active', on).attr('aria-pressed', on ? 'true' : 'false');
-    });
+    $('#histComponentCell').toggleClass('is-active', readHistoryDevices().length > 0);
+    $('#laminateCell').toggleClass('is-active', String($('#laminate').val() || '') !== '');
+    $('#versionCell').toggleClass('is-active', String($('#version').val() || '') !== '');
+    $('#userCell').toggleClass('is-active', ($('#user').val() || []).length > 0);
 
     const from = String($('#dateFrom').val() || '');
     const to = String($('#dateTo').val() || '');
@@ -410,58 +640,50 @@ function syncFilterUi() {
         $(this).toggleClass('is-active', on).attr('aria-pressed', on ? 'true' : 'false');
     });
 
-    const $dateRange = $('#dateRange').length ? $('#dateRange') : resolveCell('#dateRangeCell');
-    $dateRange.toggleClass('is-active', from !== '' || to !== '');
+    $('#dateRange').toggleClass('is-active', from !== '' || to !== '');
 
     $('#clearFilters').toggleClass('d-none', isHistoryDefaultState());
 }
 
 /**
- * Kafelek jest włączony ⇔ jego status jest w zestawie statusów zakładki.
+ * Kafelki statusu: „Cała historia" włączona ⇔ nie wybrano żadnego statusu;
+ * pozostałe ⇔ ich status jest w wyborze.
  */
-function syncTiles(key, states) {
-    const config = COMMISSIONS_PANE_CONFIG[key];
-    if (!config) return;
-
-    $(config.stats).find('[data-stat]').each(function () {
-        const tileState = $(this).attr('data-stat');
-        const on = states.indexOf(tileState) !== -1;
+function syncHistoryTiles() {
+    $('#histStats [data-stat]').each(function () {
+        const stat = $(this).attr('data-stat');
+        const on = (stat === 'all')
+            ? commissionsHistoryStatus.length === 0
+            : commissionsHistoryStatus.indexOf(stat) !== -1;
         $(this).toggleClass('is-active', on).attr('aria-pressed', on ? 'true' : 'false');
     });
 }
 
 /**
- * Przełączenie kafelka statusu historii.
- *
- * Ostatni włączony kafelek nie może zgasnąć — pusty zestaw statusów
- * oznaczałby „wszystkie statusy". Wyłączenie ostatniego jest ignorowane.
+ * Klik w kafelek statusu. „Cała historia" czyści wybór; zaznaczenie obu
+ * statusów to też cała historia.
  */
-function togglePaneState(key, state) {
-    const allowed = COMMISSIONS_PANE_DEFAULT_STATES[key] || [];
-    if (allowed.indexOf(state) === -1) return;
-
-    const states = getPaneStates(key);
-    const index = states.indexOf(state);
-
-    if (index !== -1) {
-        if (states.length <= 1) return;
-        states.splice(index, 1);
+function toggleHistoryStatus(stat) {
+    if (stat === 'all') {
+        if (!commissionsHistoryStatus.length) return;
+        applyHistoryStatus([]);
     } else {
-        states.push(state);
+        if (COMMISSIONS_PANE_DEFAULT_STATES.history.indexOf(stat) === -1) return;
+        const list = commissionsHistoryStatus.slice();
+        const at = list.indexOf(stat);
+        if (at === -1) list.push(stat);
+        else list.splice(at, 1);
+        applyHistoryStatus(list);
     }
 
-    setPaneStates(key, states);
-
-    if (key === 'history' && commissionsHistoryRenderer) {
-        commissionsHistoryRenderer.resetToFirstPage();
-        commissionsHistoryRenderer.render();
-    }
+    filtersChanged();
 }
 
 /**
  * Zmiana filtra historii → od nowa strona 1 + odświeżenie listy.
  */
 function filtersChanged() {
+    syncLegacyInputs();
     syncFilterUi();
 
     if (!commissionsHistoryRenderer) return;
@@ -495,7 +717,6 @@ function activatePane(key) {
         applyDefaultDateRange();
     }
 
-    applyDeviceDependentCells();
     syncLegacyInputs();
     syncFilterUi();
 
@@ -507,198 +728,6 @@ function activatePane(key) {
 
     renderer.resetToFirstPage();
     renderer.render();
-}
-
-/**
- * Komórka z wrapperem (jeśli go nie ma — podmiennik).
- */
-function resolveCell(selector) {
-    const $cell = $(selector);
-    if ($cell.length) return $cell;
-
-    const fallback = COMMISSIONS_CELL_FALLBACKS[selector];
-    return fallback ? $(fallback) : $cell;
-}
-
-/**
- * Laminat ma sens tylko dla SMD, wersja tylko dla THT i SKU
- * (w SKU wersja to „n/d" i trafia do zapytania jako wersja NULL).
- */
-function applyDeviceDependentCells() {
-    $('#laminateCell').toggleClass('d-none', commissionsDeviceType !== 'smd');
-    $('#versionCell').toggleClass('d-none',
-        !(commissionsDeviceType === 'tht' || commissionsDeviceType === 'sku'));
-}
-
-// =====================================================================
-// Urządzenie / laminat / wersja
-// =====================================================================
-
-/**
- * Segment typu urządzenia. 'all' = bez filtra typu.
- * Wybór typu wypełnia #list__device z ukrytej listy źródłowej
- * (#list__sku / #list__tht / #list__smd).
- */
-function setDeviceType(type) {
-    const t = (type === 'sku' || type === 'tht' || type === 'smd') ? type : 'all';
-    commissionsDeviceType = t;
-
-    setHiddenType(t === 'all' ? '' : t);
-
-    const $device = $('#list__device');
-    $device.empty();
-
-    if (t === 'all') {
-        $device.prop('disabled', true);
-    } else {
-        $('#list__' + t + ' option').each(function () {
-            const $option = $(this).clone();
-            $option.removeAttr('selected').prop('selected', false);
-            $device.append($option);
-        });
-        $device.prop('disabled', false);
-    }
-
-    // Laminat i wersja zależą od wybranego urządzenia — czyścimy je.
-    $('#laminate').empty().prop('disabled', true);
-    $('#version').empty().prop('disabled', true);
-
-    applyDeviceDependentCells();
-
-    refreshPicker($('#list__device, #laminate, #version'));
-}
-
-/**
- * Wybór urządzenia → laminat (SMD) albo wersja (THT/SKU).
- */
-function handleDeviceSelectionChange() {
-    const type = commissionsDeviceType;
-
-    $('#laminate').empty();
-    $('#version').empty();
-
-    if (type === 'smd') {
-        $('#laminate').prop('disabled', false);
-        $('#version').prop('disabled', true);
-        generateLaminateSelect($('#list__device option:selected').data('jsonlaminates'));
-    } else if (type === 'tht') {
-        $('#laminate').prop('disabled', true);
-        $('#version').prop('disabled', false);
-        generateVersionSelect($('#list__device option:selected').data('jsonversions'));
-    } else if (type === 'sku') {
-        // SKU nie ma wersji — jedyne sensowne ustawienie to „n/d".
-        $('#laminate').prop('disabled', true);
-        $('#version').prop('disabled', false);
-        setVersionSingle('n/d', 'n/d');
-    }
-
-    refreshPicker($('#laminate, #version'));
-}
-
-/**
- * Wybór laminatu (SMD) → lista wersji tego laminatu.
- */
-function handleLaminateChange() {
-    generateVersionSelect($('#laminate option:selected').data('jsonversions'));
-}
-
-/**
- * Wersje z payloadu BOM-u. Format zależy od źródła:
- *   { "0": "v1.0" }        — lista wersji (JSON_FORCE_OBJECT)
- *   { "12": ["v1.0"] }     — mapa id → [nazwa]
- * Wartość null oznacza wersję „n/d".
- */
-function versionEntries(possibleVersions) {
-    const entries = [];
-    if (!possibleVersions) return entries;
-
-    if (Array.isArray(possibleVersions)) {
-        possibleVersions.forEach(function (v) { entries.push(v); });
-        return entries;
-    }
-
-    Object.keys(possibleVersions).forEach(function (key) {
-        entries.push(possibleVersions[key]);
-    });
-
-    return entries;
-}
-
-function versionLabel(value) {
-    if (value === null || value === undefined) return 'n/d';
-    if (Array.isArray(value)) {
-        const first = value[0];
-        return (first === null || first === undefined) ? 'n/d' : String(first);
-    }
-    return String(value);
-}
-
-function versionValue(value) {
-    return versionLabel(value);
-}
-
-/**
- * Wypełnienie listy wersji. Przy jednej możliwej wersji wybieramy ją
- * automatycznie (tak jak dotychczas).
- */
-function generateVersionSelect(possibleVersions) {
-    const $version = $('#version');
-    $version.empty();
-
-    const entries = versionEntries(possibleVersions);
-    if (entries.length === 0) return;
-
-    if (entries.length === 1) {
-        setVersionSingle(versionValue(entries[0]), versionLabel(entries[0]));
-        return;
-    }
-
-    entries.forEach(function (entry) {
-        $version.append($('<option>', {
-            value: versionValue(entry),
-            text: versionLabel(entry)
-        }));
-    });
-}
-
-/**
- * Pojedyncza opcja wersji (zaznaczona).
- */
-function setVersionSingle(value, label) {
-    const $version = $('#version');
-    $version.empty();
-    $version.append($('<option>', { value: value, text: label }).prop('selected', true));
-}
-
-/**
- * Wypełnienie listy laminatów (SMD). Przy jednym możliwym laminacie
- * wybieramy go automatycznie i od razu wypełniamy wersje.
- */
-function generateLaminateSelect(possibleLaminates) {
-    const $laminate = $('#laminate');
-    $laminate.empty();
-
-    if (!possibleLaminates) return;
-
-    const keys = Object.keys(possibleLaminates);
-    if (keys.length === 0) return;
-
-    keys.forEach(function (laminateId) {
-        const entry = possibleLaminates[laminateId];
-        const name = Array.isArray(entry) ? entry[0] : entry;
-        const versions = (entry && entry.versions) ? entry.versions : {};
-
-        $laminate.append($('<option>', {
-            value: laminateId,
-            text: name,
-            'data-jsonversions': JSON.stringify(versions)
-        }));
-    });
-
-    if (keys.length === 1) {
-        $('#laminate option').prop('selected', true);
-        generateVersionSelect($('#laminate option:selected').data('jsonversions'));
-    }
 }
 
 /**
@@ -731,29 +760,30 @@ function attachFilterHandlers() {
         activatePane(key);
     });
 
-    // --- Kafelki statusów historii = filtr statusów ---------------------
-    $('#historyPane').on('click', '.rx-stat[data-stat]', function (e) {
+    // --- Kafelki statusów historii ---------------------------------------
+    $('#histStats').on('click', '[data-stat]', function (e) {
         e.preventDefault();
-        togglePaneState('history', $(this).attr('data-stat'));
+        toggleHistoryStatus($(this).attr('data-stat'));
     });
 
-    // --- Segment typu urządzenia ----------------------------------------
-    $('#typeSeg').on('click', '[data-type]', function () {
-        const type = $(this).attr('data-type');
-        if (type === commissionsDeviceType) return;
-        setDeviceType(type);
-        syncLegacyInputs();
+    // --- Kafelki typów historii ------------------------------------------
+    // Wybór komponentów z ukrytych typów wypada z listy.
+    $('#histTypeCards').on('click', '[data-type]', function () {
+        const next = commissionsToggleType(commissionsHistoryTypes, $(this).attr('data-type'));
+        if (next === null) return;
+        commissionsHistoryTypes = next;
+        rebuildHistoryComponents();
         filtersChanged();
     });
 
-    // --- Zależne listy ---------------------------------------------------
-    $('#list__device').on('change', function () {
-        handleDeviceSelectionChange();
+    // --- Wybór komponentów / laminat / wersja ----------------------------
+    $('#histComponents').on('change', function () {
+        applySingleDeviceCells();
         filtersChanged();
     });
 
     $('#laminate').on('change', function () {
-        handleLaminateChange();
+        fillSmdVersions();
         filtersChanged();
     });
 
@@ -782,8 +812,6 @@ function attachFilterHandlers() {
     });
 
     // --- Wyszukiwarka (z krótką zwłoką) ----------------------------------
-    $('#search').attr('placeholder', 'Urządzenie lub nr zlecenia');
-
     $('#search').on('input', function () {
         clearTimeout(commissionsSearchTimer);
         commissionsSearchTimer = setTimeout(function () {
@@ -850,7 +878,13 @@ function attachFilterHandlers() {
  * Reset filtrów historii do domyślnych.
  */
 function clearFilters() {
-    setDeviceType('all');
+    clearTimeout(commissionsSearchTimer);
+
+    commissionsHistoryTypes = [];
+    applyHistoryStatus([]);
+
+    $('#histComponents').val([]);
+    rebuildHistoryComponents();
 
     $('#transferFrom').val('');
     $('#transferTo').val('');
@@ -861,12 +895,8 @@ function clearFilters() {
     refreshPicker($('#transferFrom, #transferTo, #user'));
     filterUsersByWarehouse('');
 
-    // Statusy wracają do domyślnego zestawu historii.
-    setPaneStates('history', COMMISSIONS_PANE_DEFAULT_STATES.history);
-
     applyDefaultDateRange();
 
-    syncLegacyInputs();
     filtersChanged();
 }
 

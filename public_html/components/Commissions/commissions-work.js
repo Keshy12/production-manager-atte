@@ -8,8 +8,14 @@
  * bez nazwisk.
  *
  * Dane są wczytywane RAZ (get-commissions.php, do 500 zleceń); filtry
- * (wyszukiwarka, typ, zleceniobiorca, priorytet) działają po stronie
- * klienta, bez zapytań.
+ * (kafelki typów, wybór komponentów „typ:id", wersja, wyszukiwarka,
+ * zleceniobiorca, priorytet) działają po stronie klienta, bez zapytań.
+ * Liczniki kafelków typów liczy klient — ta sama zasada co type_counts
+ * z serwera (wszystkie filtry poza typem).
+ *
+ * Wspólne pomocnicze kafelków i wyboru komponentów
+ * (commissionsBuildDeviceOptions, commissionsToggleType, …) są w
+ * commissions-view-renderer.js, wczytywanym wcześniej.
  *
  * Publiczne API: window.CommissionsWork = { activate, reload, isLoaded }
  *
@@ -124,12 +130,26 @@
         return card._id !== '' && (word === card._id || word === '#' + card._id);
     }
 
+    // Klucz urządzenia „typ:id" — ten sam format co wartości wyboru komponentów.
+    function deviceKey(card) {
+        return String(card.deviceType) + ':' + String(card.deviceId === undefined ? '' : card.deviceId);
+    }
+
     /**
-     * filters: { words: [norm...], type: 'all'|'sku'|'tht'|'smd',
+     * filters: { words: [norm...], types: ['sku',...] ([] = wszystkie),
+     *            devices: ['tht:42',...], variant: '' | 'Wersja A',
      *            receivers: ['12',...], priorities: ['critical',...] }
      */
     function matchCard(card, filters) {
-        if (filters.type && filters.type !== 'all' && String(card.deviceType) !== filters.type) {
+        if (filters.types && filters.types.length
+            && filters.types.indexOf(String(card.deviceType)) === -1) {
+            return false;
+        }
+        if (filters.devices && filters.devices.length
+            && filters.devices.indexOf(deviceKey(card)) === -1) {
+            return false;
+        }
+        if (filters.variant && String(card._variant || '') !== filters.variant) {
             return false;
         }
         if (filters.priorities && filters.priorities.length
@@ -154,6 +174,21 @@
 
     function filterCards(cards, filters) {
         return cards.filter(function (card) { return matchCard(card, filters); });
+    }
+
+    /**
+     * Liczniki kafelków typów: zlecenia pasujące do WSZYSTKICH filtrów poza
+     * typem (tak samo jak type_counts z serwera w historii).
+     */
+    function countTypes(cards, filters) {
+        const loose = Object.assign({}, filters, { types: [] });
+        const counts = { sku: 0, tht: 0, smd: 0 };
+        cards.forEach(function (card) {
+            const t = String(card.deviceType);
+            if (counts[t] === undefined) return;
+            if (matchCard(card, loose)) counts[t]++;
+        });
+        return counts;
     }
 
     function searchWords(text) {
@@ -254,7 +289,8 @@
     const pure = {
         plural: plural, escapeHtml: escapeHtml, norm: norm, formatNumber: formatNumber,
         variantText: variantText, prepareCard: prepareCard, matchCard: matchCard,
-        filterCards: filterCards, searchWords: searchWords, groupDevices: groupDevices,
+        filterCards: filterCards, countTypes: countTypes, deviceKey: deviceKey,
+        searchWords: searchWords, groupDevices: groupDevices,
         groupAll: groupAll, buildSummary: buildSummary,
         commissionCountLabel: commissionCountLabel, deviceCountLabel: deviceCountLabel
     };
@@ -283,7 +319,10 @@
         // 'normal' (płaska lista, bez nazwisk odbiorców).
         mode: 'normal',
         hasNextPage: false,
-        type: 'all',
+        // Typy wybrane na kafelkach ([] = wszystkie).
+        types: [],
+        // Urządzenie, dla którego zbudowano wybór wersji („typ:id" albo '').
+        variantDevice: '',
         openKeys: Object.create(null),
         searchTimer: null,
         templates: Object.create(null),
@@ -306,25 +345,103 @@
         }).join('');
     }
 
+    function readDevices() {
+        const raw = $('#workComponents').val();
+        const list = Array.isArray(raw) ? raw : (raw ? [raw] : []);
+        return list.map(String).filter(function (v) { return /^(sku|tht|smd):\d+$/.test(v); });
+    }
+
+    function readVariant() {
+        if ($('#workVersionCell').hasClass('d-none')) return '';
+        return String($('#workVersion').val() || '');
+    }
+
     function readFilters() {
         const rawSearch = String($('#workSearch').val() || '');
         const recv = $('#workReceiver').length ? $('#workReceiver').val() : [];
         const prio = $('#workPriority').val();
         return {
             words: searchWords(rawSearch),
-            type: state.type,
-            receivers: Array.isArray(recv) ? recv.map(String) : [],
+            types: state.types.slice(),
+            devices: readDevices(),
+            variant: readVariant(),
+            receivers: (state.mode === 'admin' && Array.isArray(recv)) ? recv.map(String) : [],
             priorities: Array.isArray(prio) ? prio.map(String) : []
         };
     }
 
     function isFiltered(f) {
-        return f.words.length > 0 || f.type !== 'all' || f.receivers.length > 0 || f.priorities.length > 0;
+        return f.words.length > 0 || f.types.length > 0 || f.devices.length > 0 || f.variant !== ''
+            || f.receivers.length > 0 || f.priorities.length > 0;
     }
 
     function refreshPicker($el) {
         if (!$el.length || typeof $.fn.selectpicker !== 'function') return;
         try { $el.selectpicker('refresh'); } catch (err) { /* brak pickera */ }
+    }
+
+    // ---- Kafelki typów, wybór komponentów, wersja -------------------------
+
+    /**
+     * Wybór komponentów: tylko typy z kafelków i tylko urządzenia, które
+     * mają otwarte zlecenia (inaczej wybór dawałby pustą listę).
+     * Budowa opcji: commissionsBuildDeviceOptions (commissions-view-renderer.js).
+     */
+    function rebuildComponents() {
+        const select = root.document.getElementById('workComponents');
+        if (!select || typeof root.commissionsBuildDeviceOptions !== 'function') return;
+
+        const allowed = Object.create(null);
+        state.cards.forEach(function (card) { allowed[deviceKey(card)] = true; });
+
+        root.commissionsBuildDeviceOptions(select, state.types, readDevices(), allowed);
+        refreshPicker($('#workComponents'));
+        rebuildVariantCell();
+    }
+
+    /**
+     * Wersja (wariant BOM) — tylko przy JEDNYM wybranym urządzeniu i tylko,
+     * gdy jego otwarte zlecenia mają co najmniej dwa warianty. Inaczej pole
+     * jest ukryte (nigdy puste i zablokowane).
+     */
+    function rebuildVariantCell() {
+        const devices = readDevices();
+        const key = devices.length === 1 ? devices[0] : '';
+        if (key === state.variantDevice) return;
+        state.variantDevice = key;
+
+        const $sel = $('#workVersion');
+        $sel.empty();
+
+        const variants = [];
+        if (key !== '') {
+            state.cards.forEach(function (card) {
+                if (deviceKey(card) !== key) return;
+                const v = String(card._variant || '');
+                if (v !== '' && variants.indexOf(v) === -1) variants.push(v);
+            });
+        }
+
+        const show = variants.length >= 2;
+        if (show) {
+            $sel.append($('<option>', { value: '', text: 'Wszystkie wersje' }));
+            variants.sort(function (a, b) { return a.localeCompare(b, 'pl'); }).forEach(function (v) {
+                $sel.append($('<option>', { value: v, text: v }));
+            });
+        }
+        $sel.val('');
+        $('#workVersionCell').toggleClass('d-none', !show);
+        refreshPicker($sel);
+    }
+
+    function renderTypeCards(filters) {
+        const $cards = $('#workTypeCards');
+        if (typeof root.commissionsSyncTypeCards === 'function') {
+            root.commissionsSyncTypeCards($cards, state.types);
+        }
+        if (typeof root.commissionsRenderTypeCounts === 'function') {
+            root.commissionsRenderTypeCounts($cards, state.loaded ? countTypes(state.cards, filters) : null);
+        }
     }
 
     function emptyHtml(icon, tone, title, text, actions) {
@@ -409,10 +526,11 @@
         const filtered = isFiltered(filters);
 
         $('#workClear').toggleClass('d-none', !filtered);
-        $('#workTypeSeg [data-type]').each(function () {
-            const on = $(this).attr('data-type') === state.type;
-            $(this).toggleClass('is-active', on).attr('aria-pressed', on ? 'true' : 'false');
-        });
+        renderTypeCards(filters);
+        $('#workComponentCell').toggleClass('is-active', filters.devices.length > 0);
+        $('#workVersionCell').toggleClass('is-active', filters.variant !== '');
+        $('#workReceiverCell').toggleClass('is-active', filters.receivers.length > 0);
+        $('#workPriorityCell').toggleClass('is-active', filters.priorities.length > 0);
 
         if (total === 0) {
             $('#workSummary').text('');
@@ -536,6 +654,9 @@
             type: 'POST',
             url: endpoint(),
             dataType: 'json',
+            // Bez device_types[] / devices[] (puste = wszystko): ta zakładka
+            // wczytuje wszystkie otwarte zlecenia raz, a typ i urządzenie
+            // filtruje w przeglądarce.
             data: {
                 states: ['active', 'completed'],
                 states_set: 1,
@@ -543,8 +664,6 @@
                 items_per_page: LIMIT,
                 page: 1,
                 group_together: 0,
-                device_type: '',
-                device_id: 0,
                 laminate_id: 0,
                 version: '',
                 warehouse_from: 0,
@@ -569,6 +688,9 @@
 
             $('#openCountBadge').text(state.cards.length);
             populateReceivers();
+            // Dane się zmieniły — wybór wersji budujemy od nowa.
+            state.variantDevice = null;
+            rebuildComponents();
             render();
         })
         .fail(function (xhr) {
@@ -599,7 +721,9 @@
     function clearFilters() {
         clearTimeout(state.searchTimer);
         $('#workSearch').val('');
-        state.type = 'all';
+        state.types = [];
+        $('#workComponents').val([]);
+        rebuildComponents();
         if ($('#workReceiver').length) {
             $('#workReceiver').val([]);
             refreshPicker($('#workReceiver'));
@@ -629,14 +753,23 @@
             }
         });
 
-        $('#workTypeSeg').on('click', '[data-type]', function () {
-            const type = $(this).attr('data-type');
-            if (type === state.type) return;
-            state.type = type;
+        // Kafelki typów — kilka naraz; „Wszystkie" czyści wybór. Wybór
+        // komponentów z ukrytych typów wypada z listy.
+        $('#workTypeCards').on('click', '[data-type]', function () {
+            if (typeof root.commissionsToggleType !== 'function') return;
+            const next = root.commissionsToggleType(state.types, $(this).attr('data-type'));
+            if (next === null) return;
+            state.types = next;
+            rebuildComponents();
             render();
         });
 
-        $('#workReceiver, #workPriority').on('change', render);
+        $('#workComponents').on('change', function () {
+            rebuildVariantCell();
+            render();
+        });
+
+        $('#workReceiver, #workPriority, #workVersion').on('change', render);
 
         $('#workExpandAll').on('click', toggleAll);
         $('#workRefresh').on('click', load);

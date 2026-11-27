@@ -28,10 +28,10 @@
  *   receivers[]     int[]     id userów
  *   warehouse_from  int       0 = brak
  *   warehouse_to    int       0 = brak
- *   device_type     ''|sku|tht|smd
- *   device_id       int       0 = brak
- *   laminate_id     int       0 = brak (tylko SMD)
- *   version         string    '' = brak, 'n/d' = wersja null
+ *   device_types[]  string[]  sku|tht|smd (kafelki typów); brak = wszystkie
+ *   devices[]       string[]  "typ:id" (wybór „Wszystkie komponenty"); brak = bez filtra
+ *   laminate_id     int       0 = brak (tylko SMD, tylko przy JEDNYM urządzeniu)
+ *   version         string    '' = brak, 'n/d' = wersja null (tylko przy JEDNYM urządzeniu)
  *   search          string
  *   date_from       YYYY-MM-DD ('' = brak)
  *   date_to         YYYY-MM-DD ('' = brak)
@@ -43,6 +43,7 @@
  * Odpowiedź:
  *   { commissions: [...], totalCount, hasNextPage, currentPage,
  *     counts: {active,completed,returned,cancelled},
+ *     type_counts: {sku,tht,smd}   (wszystkie filtry poza device_types),
  *     scope: {isAdmin, restricted, mode: 'admin'|'normal'} }
  */
 
@@ -95,6 +96,139 @@ function plural(n, one, few, many) {
     const l2 = a % 100;
     if (l >= 2 && l <= 4 && (l2 < 12 || l2 > 14)) return few;
     return many;
+}
+
+// ---- Typy urządzeń i wybór „Wszystkie komponenty" (obie zakładki) -------
+// Zlecenia istnieją tylko dla SKU / THT / SMD (bez Parts). Kolory typów:
+// header.css (.dt--sku / .dt--tht / .dt--smd).
+
+const COMMISSIONS_DEVICE_TYPES = ['sku', 'tht', 'smd'];
+const COMMISSIONS_TYPE_LABELS = { sku: 'SKU', tht: 'THT', smd: 'SMD' };
+
+/**
+ * „tht:42" → { type: 'tht', id: 42 } (albo null dla błędnej wartości).
+ */
+function commissionsParseDevice(value) {
+    const m = /^(sku|tht|smd):(\d+)$/.exec(String(value || ''));
+    if (!m) return null;
+    const id = parseInt(m[2], 10);
+    return id > 0 ? { type: m[1], id: id } : null;
+}
+
+/**
+ * Typy aktywne na kafelkach: pusty wybór = wszystkie trzy.
+ */
+function commissionsActiveTypes(selected) {
+    const list = Array.isArray(selected) ? selected : [];
+    return list.length ? list.slice() : COMMISSIONS_DEVICE_TYPES.slice();
+}
+
+/**
+ * Przebudowa opcji wyboru komponentów: jedna grupa (optgroup) na każdy
+ * aktywny typ, opcje sklonowane z ukrytych #list__sku / #list__tht /
+ * #list__smd, wartość „typ:id", klasa .dt--typ daje kolorową kropkę.
+ *
+ * allowed (opcjonalnie): { "tht:42": true, … } — tylko te urządzenia
+ * (zakładka „Do wykonania" pokazuje urządzenia, które mają otwarte zlecenia).
+ *
+ * Zwraca zachowany wybór (wartości z typów, które nadal są na liście).
+ */
+function commissionsBuildDeviceOptions(selectEl, types, keep, allowed) {
+    if (!selectEl) return [];
+    const activeTypes = commissionsActiveTypes(types);
+    const keepList = Array.isArray(keep) ? keep.map(String) : [];
+    const present = Object.create(null);
+    const fragment = document.createDocumentFragment();
+
+    activeTypes.forEach(function (type) {
+        const source = document.getElementById('list__' + type);
+        if (!source) return;
+
+        const group = document.createElement('optgroup');
+        group.label = COMMISSIONS_TYPE_LABELS[type];
+        group.className = 'dt-optgroup dt--' + type;
+
+        Array.prototype.forEach.call(source.options, function (opt) {
+            if (opt.value === '') return;
+            const value = type + ':' + opt.value;
+            if (allowed && !allowed[value]) return;
+
+            const copy = opt.cloneNode(true);
+            copy.value = value;
+            copy.text = String(opt.text || '').replace(/\s+/g, ' ').trim();
+            copy.className = 'dt-opt dt--' + type;
+            copy.removeAttribute('selected');
+            copy.selected = false;
+            copy.setAttribute('data-device-type', type);
+            copy.setAttribute('data-tokens',
+                (opt.getAttribute('data-tokens') || '') + ' ' + COMMISSIONS_TYPE_LABELS[type]);
+            group.appendChild(copy);
+            present[value] = true;
+        });
+
+        if (group.children.length) fragment.appendChild(group);
+    });
+
+    while (selectEl.firstChild) selectEl.removeChild(selectEl.firstChild);
+    selectEl.appendChild(fragment);
+
+    const kept = keepList.filter(function (v) { return present[v] === true; });
+    Array.prototype.forEach.call(selectEl.options, function (opt) {
+        opt.selected = kept.indexOf(opt.value) !== -1;
+    });
+
+    return kept;
+}
+
+/**
+ * Kafelki typów (Wszystkie / SKU / THT / SMD): stan włączenia.
+ * „Wszystkie" jest włączony, gdy nie wybrano żadnego typu.
+ */
+function commissionsSyncTypeCards($cards, selected) {
+    const list = Array.isArray(selected) ? selected : [];
+    $cards.find('[data-type]').each(function () {
+        const type = $(this).attr('data-type');
+        const on = (type === 'all') ? list.length === 0 : list.indexOf(type) !== -1;
+        $(this).toggleClass('is-active', on).attr('aria-pressed', on ? 'true' : 'false');
+    });
+}
+
+/**
+ * Kafelki typów: liczniki. „Wszystkie" = suma.
+ */
+function commissionsRenderTypeCounts($cards, counts) {
+    const c = counts || {};
+    let all = 0;
+    COMMISSIONS_DEVICE_TYPES.forEach(function (type) {
+        const n = parseInt(c[type], 10) || 0;
+        all += n;
+        const $card = $cards.find('[data-type="' + type + '"]');
+        $card.find('[data-type-count]').text(String(n));
+        $card.toggleClass('is-zero', n === 0);
+    });
+    const $all = $cards.find('[data-type="all"]');
+    $all.find('[data-type-count]').text(String(all));
+    $all.toggleClass('is-zero', all === 0);
+}
+
+/**
+ * Klik w kafelek typu → nowy wybór typów. „Wszystkie" czyści wybór;
+ * zaznaczenie wszystkich trzech typów to też „Wszystkie".
+ * Zwraca null, gdy nic się nie zmieniło.
+ */
+function commissionsToggleType(selected, type) {
+    const list = Array.isArray(selected) ? selected.slice() : [];
+    if (type === 'all') {
+        return list.length ? [] : null;
+    }
+    if (COMMISSIONS_DEVICE_TYPES.indexOf(type) === -1) return null;
+
+    const at = list.indexOf(type);
+    if (at === -1) list.push(type);
+    else list.splice(at, 1);
+
+    const ordered = COMMISSIONS_DEVICE_TYPES.filter(function (t) { return list.indexOf(t) !== -1; });
+    return ordered.length === COMMISSIONS_DEVICE_TYPES.length ? [] : ordered;
 }
 
 // Który preset zakresu dat jest ustawiony (albo null).
@@ -296,6 +430,12 @@ class CommissionsRenderer {
             this.updateTileCounts(this.counts);
             this.updateBadges(this.counts);
             this.updateSummary();
+
+            // Liczniki kafelków typów i reszta stanu zakładki — po stronie
+            // sterownika (commissions-view-main.js).
+            if (typeof this.config.onResponse === 'function') {
+                this.config.onResponse(data);
+            }
         })
         .fail((xhr) => {
             if (seq !== this.requestSeq) return;
@@ -337,6 +477,7 @@ class CommissionsRenderer {
                 hasNextPage: !!res.hasNextPage,
                 currentPage: isNaN(cp) ? this.currentPage : cp,
                 counts: res.counts || {},
+                typeCounts: (res.type_counts && typeof res.type_counts === 'object') ? res.type_counts : null,
                 scope: res.scope || {}
             };
         }
@@ -381,15 +522,25 @@ class CommissionsRenderer {
             states: this.readStates(),
             states_set: 1,
             sort: this.config.sort === 'priority' ? 'priority' : 'date',
-            device_type: this.readDeviceType(),
-            device_id: this.readInt('#list__device'),
-            laminate_id: this.readInt('#laminate'),
-            version: this.readVersion(),
+            device_types: this.readDeviceTypes(),
+            devices: this.readDevices(),
+            laminate_id: 0,
+            version: '',
             receivers: this.readReceivers(),
             search: this.config.sendSearch === false ? '' : String($('#search').val() || '').trim(),
             page: this.currentPage,
             items_per_page: this.itemsPerPage
         };
+
+        // Laminat i wersja opisują JEDNO urządzenie — wysyłamy je tylko
+        // wtedy, gdy w wyborze komponentów jest dokładnie jedno.
+        if (payload.devices.length === 1) {
+            const single = commissionsParseDevice(payload.devices[0]);
+            if (single && single.type === 'smd' && !$('#laminateCell').hasClass('d-none')) {
+                payload.laminate_id = this.readInt('#laminate');
+            }
+            payload.version = this.readVersion();
+        }
 
         // Magazyny — tylko zakładka „Do wykonania".
         if (this.config.sendWarehouse) {
@@ -470,15 +621,31 @@ class CommissionsRenderer {
         return isNaN(v) ? 0 : v;
     }
 
-    readDeviceType() {
-        const raw = String($('#type').val() || '').toLowerCase();
-        if (raw === 'sku' || raw === 'tht' || raw === 'smd') return raw;
-        return '';
+    /**
+     * Typy z kafelków (źródło prawdy: sterownik zakładki). Pusta lista =
+     * wszystkie typy — wtedy nic nie wysyłamy.
+     */
+    readDeviceTypes() {
+        const getter = (typeof this.config.getDeviceTypes === 'function') ? this.config.getDeviceTypes : null;
+        const raw = getter ? getter() : [];
+        const list = Array.isArray(raw) ? raw.map(String) : [];
+        return COMMISSIONS_DEVICE_TYPES.filter((t) => list.indexOf(t) !== -1);
+    }
+
+    /**
+     * Urządzenia z wyboru „Wszystkie komponenty" — wartości „typ:id".
+     */
+    readDevices() {
+        const getter = (typeof this.config.getDevices === 'function') ? this.config.getDevices : null;
+        const raw = getter ? getter() : [];
+        const list = Array.isArray(raw) ? raw.map(String) : [];
+        return list.filter((v) => commissionsParseDevice(v) !== null).slice(0, 500);
     }
 
     readVersion() {
-        // Wersja ma znaczenie tylko wtedy, gdy wybrano typ urządzenia.
-        if (this.readDeviceType() === '') return '';
+        // Wersja ma znaczenie tylko przy jednym urządzeniu, a jej pole
+        // jest widoczne tylko wtedy (ukryte = brak filtra).
+        if ($('#versionCell').hasClass('d-none')) return '';
         const val = $('#version').val();
         if (val === null || val === undefined || val === '') return '';
         return String(val);
@@ -748,12 +915,70 @@ class CommissionsRenderer {
     }
 
     // =====================================================================
-    // Paginacja
+    // Paginacja — ten sam wzór co /warehouse (rx-pager):
+    //   góra  — kompaktowy pager w linijce podsumowania (tylko gdy stron > 1),
+    //   dół   — „Wyświetlanie X–Y z N zleceń" + pełny pager.
     // =====================================================================
 
     renderPagination() {
-        const html = this.buildPaginationHtml();
-        $(this.config.paginationTop).html(html);
+        const total = this.totalItems;
+        if (total <= 0) {
+            this.clearPagination();
+            return;
+        }
+
+        const pages = Math.max(1, this.getTotalPages());
+        const page = Math.min(Math.max(1, this.currentPage), pages);
+        const first = ((page - 1) * this.itemsPerPage) + 1;
+        const last = Math.min(page * this.itemsPerPage, total);
+        const atStart = page <= 1;
+        const atEnd = page >= pages;
+
+        const btn = (action, icon, title, disabled) =>
+            '<button type="button" class="btn rx-btn-quiet pagination-btn" data-action="' + action + '"'
+            + ' title="' + title + '" aria-label="' + title + '"' + (disabled ? ' disabled' : '') + '>'
+            + '<i class="bi ' + icon + '"></i></button>';
+
+        let items = '';
+        for (let p = 1; p <= pages; p++) {
+            items += '<a class="dropdown-item page-dropdown-item' + (p === page ? ' active' : '')
+                   + '" href="#" data-page="' + p + '">Strona ' + p + '</a>';
+        }
+
+        // Strona z rozwijanym menu — 'dropup' na dole listy.
+        const pageMenu = (dir) =>
+            '<div class="btn-group btn-group-sm' + (dir ? ' ' + dir : '') + '">'
+            + '<button type="button" class="btn rx-btn-quiet dropdown-toggle rx-pager-current" data-toggle="dropdown"'
+            + ' aria-haspopup="true" aria-expanded="false">Strona ' + page + ' z ' + pages + '</button>'
+            + '<div class="dropdown-menu dropdown-menu-right rx-pager-menu">' + items + '</div>'
+            + '</div>';
+
+        if (pages > 1) {
+            $(this.config.paginationTop).html(
+                '<div class="btn-group btn-group-sm" role="group" aria-label="Strony (góra)">'
+                + btn('prev', 'bi-chevron-left', 'Poprzednia strona', atStart)
+                + pageMenu('')
+                + btn('next', 'bi-chevron-right', 'Następna strona', atEnd)
+                + '</div>'
+            );
+        } else {
+            $(this.config.paginationTop).empty();
+        }
+
+        // Po „z" dopełniacz: 1 zlecenia / 2 zleceń / 5 zleceń.
+        let html = '<div class="rx-pager">'
+                 + '<div class="rx-pager-info">Wyświetlanie <strong>' + first + '–' + last + '</strong> z <strong>'
+                 + total + '</strong> ' + plural(total, 'zlecenia', 'zleceń', 'zleceń') + '</div>';
+        if (pages > 1) {
+            html += '<div class="btn-group btn-group-sm rx-pager-nav" role="group" aria-label="Strony (dół)">'
+                  + btn('first', 'bi-chevron-double-left', 'Pierwsza strona', atStart)
+                  + btn('prev', 'bi-chevron-left', 'Poprzednia strona', atStart)
+                  + pageMenu('dropup')
+                  + btn('next', 'bi-chevron-right', 'Następna strona', atEnd)
+                  + btn('last', 'bi-chevron-double-right', 'Ostatnia strona', atEnd)
+                  + '</div>';
+        }
+        html += '</div>';
         $(this.config.paginationBottom).html(html);
 
         this.attachPaginationHandlers();
@@ -769,7 +994,7 @@ class CommissionsRenderer {
      * zakładki (namespace per zakładka), żeby zakładki się nie kłóciły.
      */
     attachPaginationHandlers() {
-        const ns = '.commissionsPagination.' + this.key;
+        const ns = '.commissionsPagination' + this.key;
         const top = this.config.paginationTop;
         const bottom = this.config.paginationBottom;
 
@@ -778,10 +1003,12 @@ class CommissionsRenderer {
         $(document).off('click' + ns, btnSelector)
             .on('click' + ns, btnSelector, (e) => {
                 e.preventDefault();
-                const action = $(e.currentTarget).data('action');
-                if (action === 'first') this.goToPage(1);
-                else if (action === 'prev') this.goToPage(this.currentPage - 1);
-                else if (action === 'next') this.goToPage(this.currentPage + 1);
+                const fromBottom = $(e.currentTarget).closest(bottom).length > 0;
+                const action = $(e.currentTarget).attr('data-action');
+                if (action === 'first') this.goToPage(1, fromBottom);
+                else if (action === 'prev') this.goToPage(this.currentPage - 1, fromBottom);
+                else if (action === 'next') this.goToPage(this.currentPage + 1, fromBottom);
+                else if (action === 'last') this.goToPage(this.getTotalPages(), fromBottom);
             });
 
         const itemSelector = top + ' .page-dropdown-item, ' + bottom + ' .page-dropdown-item';
@@ -789,142 +1016,10 @@ class CommissionsRenderer {
         $(document).off('click' + ns + 'Item', itemSelector)
             .on('click' + ns + 'Item', itemSelector, (e) => {
                 e.preventDefault();
-                const page = parseInt($(e.currentTarget).data('page'), 10);
-                if (page && page >= 1) this.goToPage(page);
+                const fromBottom = $(e.currentTarget).closest(bottom).length > 0;
+                const page = parseInt($(e.currentTarget).attr('data-page'), 10);
+                if (page && page >= 1) this.goToPage(page, fromBottom);
             });
-
-        const customSelector = top + ' .go-to-custom-page, ' + bottom + ' .go-to-custom-page';
-
-        $(document).off('click' + ns + 'Custom', customSelector)
-            .on('click' + ns + 'Custom', customSelector, (e) => {
-                e.preventDefault();
-                const page = parseInt(
-                    $(e.currentTarget).closest('.input-group').find('.custom-page-input').val(),
-                    10
-                );
-                if (page && page >= 1) this.goToPage(page);
-            });
-
-        const inputSelector = top + ' .custom-page-input, ' + bottom + ' .custom-page-input';
-
-        $(document).off('keypress' + ns + 'Input', inputSelector)
-            .on('keypress' + ns + 'Input', inputSelector, (e) => {
-                if (e.which === 13) {
-                    e.preventDefault();
-                    const page = parseInt($(e.currentTarget).val(), 10);
-                    if (page && page >= 1) this.goToPage(page);
-                }
-            });
-
-        const menuSelector = top + ' .page-dropdown-menu, ' + bottom + ' .page-dropdown-menu';
-
-        $(document).off('click' + ns + 'Menu', menuSelector)
-            .on('click' + ns + 'Menu', menuSelector, (e) => {
-                if ($(e.target).closest('.input-group').length > 0 ||
-                    $(e.target).hasClass('custom-page-input')) {
-                    e.stopPropagation();
-                }
-            });
-    }
-
-    buildPaginationHtml() {
-        if (this.totalItems <= 0) return '';
-
-        const totalPages = this.getTotalPages();
-        const start = Math.min((this.currentPage - 1) * this.itemsPerPage + 1, this.totalItems);
-        const end = Math.min(this.currentPage * this.itemsPerPage, this.totalItems);
-        const atStart = this.currentPage <= 1;
-        const atEnd = totalPages > 0 && this.currentPage >= totalPages;
-
-        return `
-            <div class="d-flex flex-column align-items-center mb-3">
-                <div class="text-muted small mb-2">
-                    Wyświetlanie <strong>${start}-${end}</strong> z <strong>${this.totalItems}</strong> elementów
-                    ${totalPages > 0 ? `(Strona ${this.currentPage} z ${totalPages})` : ''}
-                </div>
-
-                <div class="btn-group btn-group-sm" role="group">
-                    <button type="button" class="btn btn-outline-primary pagination-btn"
-                            data-action="first"
-                            ${atStart ? 'disabled' : ''}>
-                        <i class="bi bi-chevron-double-left"></i>
-                    </button>
-                    <button type="button" class="btn btn-outline-primary pagination-btn"
-                            data-action="prev"
-                            ${atStart ? 'disabled' : ''}>
-                        <i class="bi bi-chevron-left"></i> Poprzednia
-                    </button>
-
-                    <div class="btn-group" role="group">
-                        <button type="button"
-                                class="btn btn-primary dropdown-toggle"
-                                data-toggle="dropdown"
-                                aria-expanded="false">
-                                ${this.currentPage}
-                        </button>
-                        <div class="dropdown-menu page-dropdown-menu" style="max-height: 300px; overflow-y: auto;">
-                            ${this.buildPageDropdownItems(totalPages)}
-                        </div>
-                    </div>
-
-                    <button type="button" class="btn btn-outline-primary pagination-btn"
-                            data-action="next"
-                            ${(!this.hasNextPage || atEnd) ? 'disabled' : ''}>
-                        Następna <i class="bi bi-chevron-right"></i>
-                    </button>
-                </div>
-            </div>
-        `;
-    }
-
-    buildPageDropdownItems(totalPages) {
-        let items = '';
-
-        if (totalPages > 0) {
-            for (let i = 1; i <= totalPages; i++) {
-                const isActive = i === this.currentPage ? 'active' : '';
-                items += `
-                    <a class="dropdown-item page-dropdown-item ${isActive}"
-                       href="#"
-                       data-page="${i}">
-                        ${i}
-                    </a>
-                `;
-            }
-        } else {
-            const pagesToShow = Math.max(this.currentPage + 10, 20);
-
-            for (let i = 1; i <= pagesToShow; i++) {
-                const isActive = i === this.currentPage ? 'active' : '';
-                items += `
-                    <a class="dropdown-item page-dropdown-item ${isActive}"
-                       href="#"
-                       data-page="${i}">
-                        Strona ${i}
-                    </a>
-                `;
-            }
-
-            items += `
-                <div class="dropdown-divider"></div>
-                <div class="px-3 py-2">
-                    <label class="small mb-1">Przejdź do strony:</label>
-                    <div class="input-group input-group-sm">
-                        <input type="number"
-                               class="form-control custom-page-input"
-                               placeholder="Nr"
-                               min="1">
-                        <div class="input-group-append">
-                            <button class="btn btn-primary go-to-custom-page" type="button">
-                                <i class="bi bi-arrow-right"></i>
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            `;
-        }
-
-        return items;
     }
 
     getTotalPages() {
@@ -932,20 +1027,24 @@ class CommissionsRenderer {
         return Math.ceil(this.totalItems / this.itemsPerPage);
     }
 
-    goToPage(page) {
+    goToPage(page, fromBottom) {
         const target = parseInt(page, 10);
         if (isNaN(target) || target < 1 || this.isLoading) return;
 
         const totalPages = this.getTotalPages();
-        if (totalPages > 0 && target > totalPages) {
-            this.showError(`Strona ${target} nie istnieje. Maksymalna strona: ${totalPages}.`);
-            return;
-        }
+        if (totalPages > 0 && target > totalPages) return;
+        if (target === this.currentPage) return;
 
         this.currentPage = target;
         this.render();
 
-        $('html, body').animate({ scrollTop: 0 }, 300);
+        // Z dołu listy wracamy do kafelków i paska filtrów, żeby operator
+        // od razu widział, co jest ustawione.
+        if (fromBottom) {
+            const $anchor = $(this.config.scrollAnchor || this.config.pane).first();
+            const top = $anchor.length ? Math.max(0, $anchor.offset().top - 12) : 0;
+            $('html, body').animate({ scrollTop: top }, 250);
+        }
     }
 
     resetToFirstPage() {

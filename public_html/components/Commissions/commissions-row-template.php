@@ -16,7 +16,7 @@
             </button>
 
             <div class="cx-hrow-cell cx-hrow-device">
-                <div class="cx-hrow-name">${deviceName}</div>
+                <div class="cx-hrow-name"><span class="dt-badge dt--${deviceType}">${deviceType}</span>${deviceName}</div>
                 <div class="cx-hrow-sub cx-ver">${deviceLaminateAndVersion}</div>
                 <div ${showGroupBadge} class="cx-hrow-group">
                     <span class="badge badge-warning"><i class="bi bi-layers"></i> Zgrupowane: ${groupedCount}</span>

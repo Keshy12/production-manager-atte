@@ -16,48 +16,125 @@
 }
 
 
-/* ---- Nagłówek i uwaga o zakresie ----------------------------------- */
+/* ---- Nagłówek strony ----------------------------------------------- */
 
 .cx-page .cx-head-links { display: flex; flex-wrap: wrap; gap: .4rem; }
-.cx-page .cx-tool--device { flex: 1 1 16rem; max-width: 22rem; }
-.cx-page .cx-tool--small  { flex: 0 1 8rem; }
-.cx-page .cx-tool--receiver { flex: 0 1 14rem; }
 
-/* Wiersz 1 (codzienne filtry): styl domowy .rx-toolbar bez zmian; szukajka
-   rośnie i dominuje, wszystko wyśrodkowane w pionie. */
-.cx-page .cx-toolbar--main { align-items: center; }
-.cx-page .cx-toolbar--main .cx-cell--search { flex: 3 1 18rem; }
 
-/* Wiersz 2 (precyzyjne filtry): wyraźnie drugorzędny — jaśniejsze tło i
-   ramka, bez cienia, ciaśniej pod wierszem 1. */
+/* ---- Kafelki filtrów: typ urządzenia | status ----------------------
+   Ten sam wzór co /warehouse. Dwie grupy obok siebie (rx-stat-groups
+   z receipts-ui.css), każda z podpisem. Kafelek wyłączony = biały,
+   ściszony pasek tonu; włączony = jasne tło, ramka i pełny pasek w
+   kolorze tonu. „Wszystkie" / „Cała historia" są neutralne. */
+
+.cx-page .cx-stat-groups { gap: .75rem 1.5rem; margin-bottom: .85rem; }
+.cx-page .cx-stat-group--types  { flex: 3 1 30rem; }
+.cx-page .cx-stat-group--status { flex: 2 1 20rem; }
+
+.cx-page .cx-filter-cards { flex-wrap: nowrap; gap: .5rem; }
+.cx-page .cx-filter-card {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: .5rem .85rem .45rem;
+}
+.cx-page .cx-filter-card .rx-stat-value { font-size: 1.35rem; }
+.cx-page .cx-filter-card .rx-stat-label {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    font-weight: 700;
+    letter-spacing: .02em;
+    white-space: nowrap;
+}
+.cx-page .cx-filter-card::before { opacity: .3; }
+.cx-page .cx-filter-card.is-active::before { opacity: 1; }
+.cx-page .cx-filter-card.is-zero:not(.is-active) .rx-stat-value { color: var(--rx-faint); }
+.cx-page .cx-filter-card.is-active .rx-stat-label,
+.cx-page .cx-filter-card.is-active .rx-stat-value { color: var(--dt-ink, var(--cx-tone-ink, var(--rx-ink))); }
+.cx-page .cx-filter-card:focus { box-shadow: none; }
+.cx-page .cx-filter-card:focus-visible { box-shadow: var(--rx-ring); }
+.cx-page .cx-filter-card.is-active:focus-visible { box-shadow: inset 0 0 0 1px var(--rx-tone), var(--rx-ring); }
+
+/* Typy: kolor z tokenów .dt--* (header.css). */
+.cx-page .cx-type-card { --rx-tone: var(--dt); --rx-tone-soft: var(--dt-soft); }
+.cx-page .cx-type-card--all,
+.cx-page .cx-status-card--all { --rx-tone: var(--rx-muted); --rx-tone-soft: var(--rx-canvas); }
+
+/* Statusy historii: te same odcienie co plakietki stanu (cx-tone--*). */
+.cx-page .cx-status-card--returned  { --rx-tone: #8a95a1; --rx-tone-soft: #eef1f4; --cx-tone-ink: #4a5560; }
+.cx-page .cx-status-card--cancelled { --rx-tone: #dc3545; --rx-tone-soft: #fdecee; --cx-tone-ink: #a71d2a; }
+.cx-page .cx-status-dot {
+    flex: 0 0 auto;
+    width: .55rem;
+    height: .55rem;
+    border-radius: 50%;
+    background: var(--rx-tone);
+}
+
+.cx-page .cx-stat-groups.is-loading .rx-stat-value { opacity: .45; }
+
+@media (max-width: 575.98px) {
+    .cx-page .cx-filter-cards { flex-wrap: wrap; }
+    .cx-page .cx-type-card { flex: 1 1 calc(50% - .25rem); }
+    .cx-page .cx-status-card { flex: 1 1 calc(33.333% - .34rem); }
+}
+
+
+/* ---- Pasek filtrów (obie zakładki) --------------------------------- */
+
+/* Reguła z AGENTS.md: bootstrap-select w elemencie flex. */
+.cx-page .cx-toolbar .rx-tool,
+.cx-page .cx-toolbar .rx-tool .bootstrap-select { min-width: 0; }
+
+/* Wybór komponentów to główne narzędzie paska — dostaje najwięcej
+   miejsca; wyszukiwarka to szybki filtr tekstowy, więc jest węższa. */
+.cx-page .cx-toolbar .cx-tool--components { flex: 3 1 22rem; }
+.cx-page .cx-toolbar .cx-search--secondary { flex: 1 1 11rem; max-width: 16rem; }
+.cx-page .cx-toolbar .cx-tool--small    { flex: 0 1 10rem; }
+.cx-page .cx-toolbar .cx-tool--receiver { flex: 0 1 13rem; }
+.cx-page .cx-toolbar .cx-tool--priority { flex: 0 1 10.5rem; }
+
+/* Opcje i grupy w wyborze komponentów: kolorowa kropka typu (header.css). */
+.cx-page .cx-tool--components .dropdown-menu a.dt-opt .text::before {
+    content: "";
+    display: inline-block;
+    width: .5rem;
+    height: .5rem;
+    margin-right: .45rem;
+    border-radius: 50%;
+    background: var(--dt);
+    vertical-align: .05em;
+}
+.cx-page .cx-tool--components .dropdown-menu li.dropdown-header.dt-optgroup .text {
+    color: var(--dt-ink);
+    font-weight: 700;
+    letter-spacing: .04em;
+}
+/* Opis urządzenia (data-subtext) — w jednej linii obok nazwy. */
+.cx-page .cx-tool--components .dropdown-menu a.dt-opt .text small { margin-left: .35rem; }
+
+/* Wiersz 2 historii (okres i grupowanie): wyraźnie drugorzędny — jaśniejsze
+   tło i ramka, bez cienia, ciaśniej pod wierszem 1. */
 .cx-page .cx-toolbar--sub {
     margin-top: .35rem;
     padding: .35rem .5rem;
-    gap: .4rem;
+    gap: .5rem;
     background: var(--rx-canvas);
     border-color: var(--rx-line-soft);
     box-shadow: none;
 }
 .cx-page .cx-toolbar-label {
     flex: 0 0 auto;
-    margin: 0 .25rem 0 .1rem;
-    font-size: .72rem;
-    font-weight: 600;
+    margin: 0 .1rem 0 .15rem;
+    font-size: .68rem;
+    font-weight: 700;
     letter-spacing: .08em;
     line-height: 1;
     text-transform: uppercase;
-    color: var(--rx-faint);
+    color: var(--rx-muted);
     white-space: nowrap;
     user-select: none;
 }
-/* Pickery w wierszu 2 odrobinę niższe niż domowe --rx-ctl-h. */
-.cx-page .cx-toolbar--sub .rx-picker-btn {
-    height: calc(var(--rx-ctl-h) - .25rem);
-    padding-top: .15rem;
-    padding-bottom: .15rem;
-    font-size: .8125rem;
-}
-.cx-page .cx-toolbar--sub .rx-tool[hidden] { display: none !important; }
 
 .cx-page .cx-group-toggle { min-height: 0; margin: 0 .25rem 0 0; white-space: nowrap; }
 .cx-page .cx-group-toggle .custom-control-label {
@@ -69,47 +146,50 @@
 .cx-page .cx-group-toggle .custom-control-input:checked ~ .custom-control-label { color: var(--rx-ink); }
 .cx-page .cx-group-toggle .custom-control-input:focus ~ .custom-control-label::before { box-shadow: var(--rx-ring); }
 
+/* Komórki paska filtrów: każda kontrolka we własnym kontenerze, żeby JS
+   mógł ją schować klasą d-none. */
+.cx-page .cx-toolbar .cx-cell { display: flex; align-items: center; min-width: 0; }
+.cx-page .cx-toolbar .cx-cell[hidden],
+.cx-page .cx-toolbar .rx-tool[hidden] { display: none !important; }
+
 /* Telefon: kontrolki na całą szerokość. */
+@media (max-width: 767.98px) {
+    .cx-page .cx-toolbar .cx-tool--components,
+    .cx-page .cx-toolbar .cx-search--secondary { flex: 1 1 100%; max-width: none; }
+}
 @media (max-width: 575.98px) {
-    .cx-page .cx-toolbar .rx-tool,
-    .cx-page .cx-toolbar .cx-tool--device,
-    .cx-page .cx-toolbar .cx-tool--small { flex: 1 1 100%; max-width: none; }
+    .cx-page .cx-toolbar .rx-tool { flex: 1 1 100%; max-width: none; }
     .cx-page .cx-toolbar .rx-toolbar-end { width: 100%; justify-content: space-between; }
-    .cx-page .cx-toolbar .cx-tool--receiver { flex: 1 1 100%; max-width: none; }
     .cx-page .cx-toolbar--sub .cx-toolbar-label { flex: 1 1 100%; margin: 0 0 .1rem .1rem; }
 }
 
 
-/* ---- Linijka podsumowania ------------------------------------------ */
+/* ---- Linijka podsumowania (+ górny pager w historii) ---------------- */
 
 .cx-page .cx-filterbar { flex-wrap: wrap; }
 .cx-page .cx-summary {
     display: flex;
+    flex: 1 1 auto;
     flex-wrap: wrap;
     align-items: center;
     gap: .25rem .75rem;
+    min-width: 0;
 }
+.cx-page .cx-summary #workSummary,
+.cx-page .cx-summary #histSummary { font-size: .85rem; color: var(--rx-muted); }
 .cx-page .cx-summary .rx-link-btn { font-size: .8rem; }
+
+/* Pager: ten sam wzór co /warehouse (rx-pager z receipts-ui.css). */
+.cx-page .cx-pager-top { flex: 0 0 auto; margin-left: auto; }
+.cx-page .cx-pager-top:empty { display: none; }
+.cx-page .cx-pager-top .rx-pager-current { min-width: 7.5rem; }
+.cx-page .cx-pager-bottom { margin-top: .25rem; }
+.cx-page .cx-pager-bottom:empty { display: none; }
 
 
 /* ---- Panel, siatka kart (Do wykonania) i wiersze (Historia) -------- */
 
 .cx-page .cx-panel { position: relative; }
-
-/* Komórki paska filtrów: każda kontrolka we własnym kontenerze, żeby JS
-   mógł ją schować atrybutem hidden / klasą d-none. */
-.cx-page .cx-toolbar .cx-cell { display: flex; align-items: center; min-width: 0; }
-.cx-page .cx-toolbar .cx-cell--search { flex: 1 1 14rem; }
-.cx-page .cx-toolbar .cx-cell[hidden],
-.cx-page .cx-toolbar .rx-tool[hidden] { display: none !important; }
-
-/* Wiersz „Wyczyść filtry": pusty nie zajmuje miejsca. */
-.cx-page .cx-clear-row { margin: 0 0 .5rem; }
-.cx-page .cx-clear-row:not(:has(.rx-link-btn:not(.d-none))) { display: none; }
-.cx-page .cx-clear-row .rx-link-btn { font-size: .8rem; }
-
-/* Kafelki w zakładce: odstęp od paska zakładek / do podsumowania. */
-.cx-page .tab-content > .tab-pane > .cx-stats { margin-bottom: .75rem; }
 
 /* Panel w trakcie wczytywania — przygaszona lista. */
 .cx-page .cx-panel.is-loading .cx-list { opacity: .45; pointer-events: none; }
@@ -309,46 +389,11 @@
 
 /* ---- Plakietka typu urządzenia (SKU / THT / SMD) -------------------- */
 
-/* Ta sama plakietka w wierszu urządzenia („Do wykonania") i na pełnej
-   karcie (.cx-type-badge[data-type]; wartość małymi literami — wielkie robi CSS). */
-.cx-page .cx-type-badge {
-    --cx-ty-bg: #eef1f5; --cx-ty-ink: #4a5562;
-    flex: 0 0 auto;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 2.7rem;
-    padding: .18rem .4rem;
-    border-radius: .3rem;
-    background: var(--cx-ty-bg);
-    color: var(--cx-ty-ink);
-    font-size: .66rem;
-    font-weight: 700;
-    letter-spacing: .07em;
-    line-height: 1.3;
-    text-transform: uppercase;
-}
-.cx-page .cx-type-badge[data-type="sku"] { --cx-ty-bg: #f1ecfb; --cx-ty-ink: #4b2a8a; }
-.cx-page .cx-type-badge[data-type="tht"] { --cx-ty-bg: #e8f1ff; --cx-ty-ink: #0050a6; }
-.cx-page .cx-type-badge[data-type="smd"] { --cx-ty-bg: #e2f5f8; --cx-ty-ink: #0d5f6c; }
-
-
-/* ---- Zakładka „Do wykonania": pasek filtrów ------------------------- */
-
-/* Wyszukiwarka urządzenia to sugerowany punkt wejścia: pierwsza
-   kontrolka paska i trochę szersza od reszty — ale zwykłej wysokości,
-   bez wielkiego panelu startowego. */
-.cx-page .cx-work-toolbar { margin-bottom: .1rem; }
-.cx-page .cx-work-toolbar .cx-work-search { flex: 2 1 18rem; }
-.cx-page .cx-work-toolbar .rx-tool { flex: 0 1 12rem; }
-
-.cx-page .cx-work-summary {
-    flex-wrap: wrap;
-    justify-content: flex-start;
-    gap: .25rem .75rem;
-}
-.cx-page .cx-work-summary #workSummary { font-size: .85rem; color: var(--rx-muted); }
-.cx-page .cx-work-summary .rx-link-btn { font-size: .8rem; }
+/* Wspólna plakietka .dt-badge z header.css. W wierszu urządzenia („Do
+   wykonania") stoi w kolumnie siatki o stałej szerokości, w wierszu
+   historii — przed nazwą. */
+.cx-page .cx-wd-type.dt-badge { justify-self: start; min-width: 2.7rem; margin-right: 0; }
+.cx-page .cx-hrow-name .dt-badge { margin-right: .4rem; }
 
 
 /* ---- Zakładka „Do wykonania": lista urządzeń ------------------------ */
