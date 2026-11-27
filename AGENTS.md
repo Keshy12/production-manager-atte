@@ -255,6 +255,17 @@ Six scripts. All use `Atte\Utils\Locker`
   `data-container="#<parent-id>"` + `min-width: 0` on the flex
   wrapper is the answer to every picker-width issue.**
 
+- **Device-type colors (SKU / THT / SMD / Parts):** one shared palette in
+  `public_html/assets/layout/header.css` (loaded on every page). Never use
+  Bootstrap `badge-primary/success/info/warning` for a device type.
+  - SKU = violet `#6a4bd1`, THT = amber `#c97a06`, SMD = teal `#0f8f84`,
+    Parts = slate blue `#4466ad` (each has `-ink`, `-soft`, `-line` variants
+    as `--dt-<type>-*` CSS variables). Red and green are reserved for
+    negative stock / errors and success.
+  - Badge: `<span class="dt-badge dt--sku">SKU</span>`. Dot:
+    `<span class="dt-dot dt--tht"></span>`. Any custom component can add
+    `.dt--<type>` and read `var(--dt)`, `var(--dt-ink)`, `var(--dt-soft)`,
+    `var(--dt-line)` (e.g. the type filter cards on `/warehouse`).
 - **NEVER close the user's Chrome (or any browser).** Headless/automated
   browser runs must launch with their own `--user-data-dir` under the temp
   dir, capture the PID they started, and kill **only that PID** (plus its
