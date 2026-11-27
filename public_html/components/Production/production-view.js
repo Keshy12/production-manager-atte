@@ -34,17 +34,14 @@ function escapeHtml(text) {
 function getDeviceTypeBadge(deviceType) {
     if (!deviceType) return '';
 
-    const badgeClasses = {
-        'sku': 'badge-primary',
-        'tht': 'badge-success',
-        'smd': 'badge-info',
-        'parts': 'badge-warning'
-    };
-
-    const badgeClass = badgeClasses[deviceType.toLowerCase()] || 'badge-secondary';
+    // Kolory typów: header.css (.dt-badge + .dt--sku/.dt--tht/.dt--smd/.dt--parts).
+    const type = deviceType.toLowerCase();
+    const badgeClass = ['sku', 'tht', 'smd', 'parts'].includes(type)
+        ? `dt-badge dt--${type}`
+        : 'badge badge-secondary badge-device-type';
     const typeLabel = deviceType.toUpperCase();
 
-    return `<span class="badge ${badgeClass} badge-device-type">${typeLabel}</span>`;
+    return `<span class="${badgeClass}">${typeLabel}</span>`;
 }
 
 /**

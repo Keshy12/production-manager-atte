@@ -72,3 +72,54 @@ input[type=number] {
 .tdcollapse {
     padding: 0 !important;
 }
+
+/* ---- Typy urządzeń (SKU / THT / SMD / Parts) — kolory wspólne dla całej aplikacji.
+   Jedno źródło prawdy: każdy znacznik typu (plakietka, kropka, kafelek filtra)
+   bierze kolor stąd. Klasa tonu .dt--<typ> ustawia zmienne lokalne, a
+   komponenty (.dt-badge, .dt-dot) je czytają:
+       <span class="dt-badge dt--sku">SKU</span>
+       <span class="dt-dot dt--tht"></span>
+   Zmienne:
+       --dt       kolor pełny (kropka, pasek, obramowanie aktywne)
+       --dt-ink   tekst na jasnym tle (kontrast ≥ 4.5:1 na --dt-soft i bieli)
+       --dt-soft  jasne tło (plakietka, aktywny kafelek)
+       --dt-line  obramowanie plakietki
+   SKU = fiolet, THT = bursztyn, SMD = morski, Parts = łupkowy błękit.
+   Czerwieni i zieleni nie używamy — znaczą „stan ujemny / błąd" i „sukces". */
+:root {
+    --dt-sku: #6a4bd1;   --dt-sku-ink: #4f33b0;   --dt-sku-soft: #f1edfc;   --dt-sku-line: #d9cff7;
+    --dt-tht: #c97a06;   --dt-tht-ink: #8a5200;   --dt-tht-soft: #fdf2e1;   --dt-tht-line: #f1d5a6;
+    --dt-smd: #0f8f84;   --dt-smd-ink: #0a675f;   --dt-smd-soft: #e2f5f2;   --dt-smd-line: #b2e0da;
+    --dt-parts: #4466ad; --dt-parts-ink: #2d4d8e; --dt-parts-soft: #e9eef9; --dt-parts-line: #c6d3ec;
+}
+.dt--sku   { --dt: var(--dt-sku);   --dt-ink: var(--dt-sku-ink);   --dt-soft: var(--dt-sku-soft);   --dt-line: var(--dt-sku-line); }
+.dt--tht   { --dt: var(--dt-tht);   --dt-ink: var(--dt-tht-ink);   --dt-soft: var(--dt-tht-soft);   --dt-line: var(--dt-tht-line); }
+.dt--smd   { --dt: var(--dt-smd);   --dt-ink: var(--dt-smd-ink);   --dt-soft: var(--dt-smd-soft);   --dt-line: var(--dt-smd-line); }
+.dt--parts { --dt: var(--dt-parts); --dt-ink: var(--dt-parts-ink); --dt-soft: var(--dt-parts-soft); --dt-line: var(--dt-parts-line); }
+
+.dt-badge {
+    display: inline-block;
+    min-width: 2.6rem;
+    margin-right: .3rem;
+    padding: .1rem .4rem;
+    border: 1px solid var(--dt-line, #d6dbe1);
+    border-radius: .25rem;
+    background: var(--dt-soft, #f1f3f5);
+    color: var(--dt-ink, #495057);
+    font-size: .66rem;
+    font-weight: 700;
+    letter-spacing: .05em;
+    line-height: 1.35;
+    text-align: center;
+    text-transform: uppercase;
+    vertical-align: .1em;
+    white-space: nowrap;
+}
+.dt-dot {
+    display: inline-block;
+    flex: 0 0 auto;
+    width: .55rem;
+    height: .55rem;
+    border-radius: 50%;
+    background: var(--dt, #adb5bd);
+}

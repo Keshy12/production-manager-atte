@@ -173,17 +173,14 @@ if ($noGrouping) {
 function getDeviceTypeBadgeHtml($deviceType) {
     if (empty($deviceType)) return '';
 
-    $badgeClasses = [
-        'sku' => 'badge-primary',
-        'tht' => 'badge-success',
-        'smd' => 'badge-info',
-        'parts' => 'badge-warning'
-    ];
+    // Kolory typów: header.css (.dt-badge + .dt--sku/.dt--tht/.dt--smd/.dt--parts).
+    $type = strtolower($deviceType);
+    $badgeClass = in_array($type, ['sku', 'tht', 'smd', 'parts'], true)
+        ? "dt-badge dt--{$type}"
+        : 'badge badge-secondary badge-sm mr-1';
+    $typeLabel = htmlspecialchars(strtoupper($deviceType), ENT_QUOTES);
 
-    $badgeClass = $badgeClasses[strtolower($deviceType)] ?? 'badge-secondary';
-    $typeLabel = strtoupper($deviceType);
-
-    return "<span class='badge {$badgeClass} badge-sm mr-1'>{$typeLabel}</span>";
+    return "<span class='{$badgeClass}'>{$typeLabel}</span>";
 }
 ?>
 <style>

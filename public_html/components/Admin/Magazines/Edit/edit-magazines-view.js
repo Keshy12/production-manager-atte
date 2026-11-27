@@ -361,11 +361,12 @@ $(document).ready(function() {
                         const totalItems = Object.values(typeCounts).reduce((sum, count) => sum + count, 0);
 
                         // Define device types with display properties
+                        // Kolory typów: header.css (.dt-badge + .dt--*).
                         const deviceTypes = [
-                            { key: 'parts', label: 'Części', badgeClass: 'badge-warning' },
-                            { key: 'smd', label: 'SMD', badgeClass: 'badge-info' },
-                            { key: 'tht', label: 'THT', badgeClass: 'badge-success' },
-                            { key: 'sku', label: 'SKU', badgeClass: 'badge-primary' }
+                            { key: 'parts', label: 'Części', badgeClass: 'dt-badge dt--parts' },
+                            { key: 'smd', label: 'SMD', badgeClass: 'dt-badge dt--smd' },
+                            { key: 'tht', label: 'THT', badgeClass: 'dt-badge dt--tht' },
+                            { key: 'sku', label: 'SKU', badgeClass: 'dt-badge dt--sku' }
                         ];
 
                         inventoryHtml = `
@@ -396,7 +397,7 @@ $(document).ready(function() {
                                     aria-controls="${collapseId}">
                                     <td colspan="3">
                                         <i class="bi bi-chevron-right toggle-icon"></i>
-                                        <span class="badge ${deviceType.badgeClass} mr-2">${deviceType.label}</span>
+                                        <span class="${deviceType.badgeClass} mr-2">${deviceType.label}</span>
                                         <strong>${deviceType.label}</strong>
                                         <span class="badge badge-secondary badge-count ml-2">${count}</span>
                                     </td>

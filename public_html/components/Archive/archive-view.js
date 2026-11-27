@@ -926,7 +926,8 @@ function buildPageDropdownItems(totalPages) {
 function getPolishPlural(c, s, f, m) { if (c===1) return s; if (c%10>=2 && c%10<=4 && (c%100<10 || c%100>=20)) return f; return m; }
 function formatDateTime(ts) { return ts ? ts.replace(' ', '<br><small>') + '</small>' : ''; }
 function escapeHtml(t) { if (!t) return ''; const map = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'}; return t.toString().replace(/[&<>"']/g, m => map[m]); }
-function getDeviceTypeBadge(t) { if (!t) return ''; const cls = {'sku': 'badge-primary', 'tht': 'badge-success', 'smd': 'badge-info', 'parts': 'badge-warning'}; return `<span class="badge ${cls[t.toLowerCase()] || 'badge-secondary'} mr-1">${t.toUpperCase()}</span>`; }
+// Kolory typów: header.css (.dt-badge + .dt--sku/.dt--tht/.dt--smd/.dt--parts).
+function getDeviceTypeBadge(t) { if (!t) return ''; const type = t.toLowerCase(); const known = ['sku', 'tht', 'smd', 'parts'].includes(type); return `<span class="${known ? `dt-badge dt--${type}` : 'badge badge-secondary mr-1'}">${escapeHtml(t.toUpperCase())}</span>`; }
 function showErrorMessage(m) { $("#ajaxResult").append(`<div class="alert alert-danger alert-dismissible fade show">${m}<button type="button" class="close" data-dismiss="alert"><span>&times;</span></button></div>`); setTimeout(() => $(".alert-danger").alert('close'), 5000); }
 function clearTable() { $("#archiveTableBody").html(`<tr><td colspan="8" class="text-center text-muted">Wybierz typ urządzenia aby wyświetlić historię transferów</td></tr>`); $("#paginationTop, #paginationBottom").html(''); }
 
