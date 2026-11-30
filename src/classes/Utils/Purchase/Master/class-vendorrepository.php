@@ -35,35 +35,6 @@ class VendorRepository {
         return $row === false ? null : new Vendor($row);
     }
 
-    public function getAll(bool $onlyActive = false): array {
-        $MsaDB = $this->MsaDB;
-        $where = $onlyActive ? "WHERE v.isActive = 1" : "";
-        $sql = "SELECT v.id,
-                       v.name,
-                       v.address,
-                       v.additional_data AS additionalData,
-                       v.shop_url AS shopUrl,
-                       v.lead_time_days AS leadTimeDays,
-                       v.default_currency AS defaultCurrency,
-                       c.code AS defaultCurrencyCode,
-                       v.isActive,
-                       v.comment,
-                       v.created_at AS createdAt,
-                       v.updated_at AS updatedAt
-                FROM `list__vendor` v
-                LEFT JOIN `list__currency` c ON c.id = v.default_currency
-                {$where}
-                ORDER BY v.name ASC";
-        $stmt = $MsaDB->db->prepare($sql);
-        $stmt->execute();
-        $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
-        $result = [];
-        foreach ($rows as $row) {
-            $result[] = new Vendor($row);
-        }
-        return $result;
-    }
-
     /**
      * Create a new vendor row.
      *
@@ -75,12 +46,13 @@ class VendorRepository {
      * @param string              $defaultCurrencyCode  ISO 4217 code (defaults to 'PLN')
      * @param int|null            $preferredEmailDraftRfqId  FK → email_draft.id; 0 / null → NULL
      * @param int|null            $preferredEmailDraftPoId   FK → email_draft.id; 0 / null → NULL
+     * @param bool                $isActive  status z formularza — flaga nie może być zignorowana (B10)
      */
-    public function create(string $name, ?string $address = null, ?string $additionalData = null, ?int $leadTimeDays = null, ?string $comment = null, string $defaultCurrencyCode = 'PLN', ?int $preferredEmailDraftRfqId = null, ?int $preferredEmailDraftPoId = null, ?string $shopUrl = null): int {
+    public function create(string $name, ?string $address = null, ?string $additionalData = null, ?int $leadTimeDays = null, ?string $comment = null, string $defaultCurrencyCode = 'PLN', ?int $preferredEmailDraftRfqId = null, ?int $preferredEmailDraftPoId = null, ?string $shopUrl = null, bool $isActive = true): int {
         $MsaDB = $this->MsaDB;
         $name = trim($name);
         if ($name === '') {
-            throw new \InvalidArgumentException("Vendor name cannot be empty.");
+            throw new \InvalidArgumentException("Nazwa dostawcy jest wymagana.");
         }
         $defaultCurrencyId = $this->resolveCurrencyId($defaultCurrencyCode);
         // 0 (from a stale form / "no selection" radio) → NULL so the
@@ -92,21 +64,34 @@ class VendorRepository {
         return $MsaDB->insert(
             'list__vendor',
             ['name', 'address', 'additional_data', 'shop_url', 'lead_time_days', 'default_currency', 'isActive', 'comment', 'preferred_email_draft_rfq_id', 'preferred_email_draft_po_id'],
-            [$name, $address, $additionalData, $shopUrl, $leadTimeDays, $defaultCurrencyId, 1, $comment, $preferredEmailDraftRfqId, $preferredEmailDraftPoId]
+            [$name, $address, $additionalData, $shopUrl, $leadTimeDays, $defaultCurrencyId, $isActive ? 1 : 0, $comment, $preferredEmailDraftRfqId, $preferredEmailDraftPoId]
         );
     }
 
     /**
      * Update an existing vendor row.
      *
+     * Zapisuje wszystkie pola w JEDNYM UPDATE'ie (także `isActive`) —
+     * dwa osobne zapisy (`update()` + `toggleActive()`) bez transakcji
+     * zostawiały wiersz w stanie niespójnym, gdy jeden z nich padł
+     * (B67).
+     *
+     * Zwraca false, gdy dostawca o podanym id nie istnieje — `BaseDB::update()`
+     * zwraca `true` także przy 0 zmienionych wierszach, więc sama liczba
+     * wierszy nie wystarczy (B13).
+     *
      * @param int $preferredEmailDraftRfqId  0 / null → NULL (clear the preference)
      * @param int $preferredEmailDraftPoId   0 / null → NULL (clear the preference)
      */
-    public function update(int $id, string $name, ?string $address, ?string $additionalData, ?int $leadTimeDays, ?string $comment, string $defaultCurrencyCode = 'PLN', ?int $preferredEmailDraftRfqId = null, ?int $preferredEmailDraftPoId = null, ?string $shopUrl = null): bool {
+    public function update(int $id, string $name, ?string $address, ?string $additionalData, ?int $leadTimeDays, ?string $comment, string $defaultCurrencyCode = 'PLN', ?int $preferredEmailDraftRfqId = null, ?int $preferredEmailDraftPoId = null, ?string $shopUrl = null, bool $isActive = true): bool {
         $MsaDB = $this->MsaDB;
         $name = trim($name);
         if ($name === '') {
-            throw new \InvalidArgumentException("Vendor name cannot be empty.");
+            throw new \InvalidArgumentException("Nazwa dostawcy jest wymagana.");
+        }
+        // Rekord musi istnieć — inaczej zapis zgłaszałby sukces.
+        if ($this->getById($id) === null) {
+            return false;
         }
         $defaultCurrencyId = $this->resolveCurrencyId($defaultCurrencyCode);
         // 0 (from a "no selection" / cleared picker) → NULL. Same
@@ -124,6 +109,7 @@ class VendorRepository {
                 'shop_url' => $shopUrl,
                 'lead_time_days' => $leadTimeDays,
                 'default_currency' => $defaultCurrencyId,
+                'isActive' => $isActive ? 1 : 0,
                 'comment' => $comment,
                 'preferred_email_draft_rfq_id' => $preferredEmailDraftRfqId,
                 'preferred_email_draft_po_id'  => $preferredEmailDraftPoId,
@@ -171,7 +157,7 @@ class VendorRepository {
      */
     public function resolvePreferredDraft(int $vendorId, string $docType): ?array {
         if (!in_array($docType, ['rfq', 'po'], true)) {
-            throw new \InvalidArgumentException("docType must be 'rfq' or 'po', got '{$docType}'.");
+            throw new \InvalidArgumentException("Nieznany typ dokumentu: {$docType}.");
         }
         $MsaDB = $this->MsaDB;
         $sql = "SELECT ed.subject AS subject,
@@ -213,7 +199,7 @@ class VendorRepository {
         $stmt->execute([$code]);
         $id = (int)$stmt->fetchColumn();
         if ($id === 0) {
-            throw new \InvalidArgumentException("Unknown or inactive currency code: '{$code}'.");
+            throw new \InvalidArgumentException("Nieznana lub nieaktywna waluta: {$code}.");
         }
         return $id;
     }
@@ -248,27 +234,9 @@ class VendorRepository {
         return $stmt->rowCount() > 0;
     }
 
-    public function toggleActive(int $id, bool $isActive): bool {
-        $MsaDB = $this->MsaDB;
-        return $MsaDB->update(
-            'list__vendor',
-            ['isActive' => $isActive ? 1 : 0],
-            'id',
-            $id
-        );
-    }
-
     public function countVendorParts(int $vendorId): int {
         $MsaDB = $this->MsaDB;
         $stmt = $MsaDB->db->prepare("SELECT COUNT(*) AS c FROM `list__vendor_part` WHERE vendor_id = ?");
-        $stmt->execute([$vendorId]);
-        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
-        return (int)($row['c'] ?? 0);
-    }
-
-    public function countSuppliers(int $vendorId): int {
-        $MsaDB = $this->MsaDB;
-        $stmt = $MsaDB->db->prepare("SELECT COUNT(*) AS c FROM `list__vendor_supplier` WHERE vendor_id = ?");
         $stmt->execute([$vendorId]);
         $row = $stmt->fetch(\PDO::FETCH_ASSOC);
         return (int)($row['c'] ?? 0);

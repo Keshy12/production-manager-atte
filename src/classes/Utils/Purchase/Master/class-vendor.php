@@ -1,8 +1,6 @@
 <?php
 namespace Atte\Utils\Purchase\Master;
 
-use Atte\DB\MsaDB;
-
 class Vendor {
         public int $id;
     public string $name;
@@ -37,7 +35,8 @@ class Vendor {
     public int $supplierCount = 0;
     public int $vendorPartCount = 0;
 
-    public function __construct(array $row){        $this->id = (int)$row['id'];
+    public function __construct(array $row){
+        $this->id = (int)$row['id'];
         $this->name = (string)$row['name'];
         $this->address = $row['address'] ?? null;
         $this->additionalData = $row['additionalData'] ?? null;

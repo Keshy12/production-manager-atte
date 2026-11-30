@@ -1,8 +1,6 @@
 <?php
 namespace Atte\Utils\Purchase\Master;
 
-use Atte\DB\MsaDB;
-
 class VendorSupplier {
         public int $id;
     public int $vendorId;
