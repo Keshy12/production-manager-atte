@@ -367,6 +367,7 @@ Counts, for every **active SKU** (excluding names ending in `_INTER`), how many 
 | Column | Meaning |
 |---|---|
 | `SKU` | SKU name |
+| `Opis` | SKU description (`list__sku.description`) |
 | `Ilość SMD` | Total SMD boards per one piece of the SKU (all types) |
 | `Liczba typów SMD` | Number of distinct SMD types used |
 | `Typy SMD` | Breakdown — one `SMD_NAME (qty)` per line, sorted by quantity desc |
@@ -387,7 +388,7 @@ Manual — the **BOM_COUNT_SMD** button in `/admin/synchronization/sheets` (BOM 
 | MSA DB | `bom__tht` — lowest active BOM per THT (fallback when no default) |
 | MSA DB | `bom__sku` — lowest active BOM per SKU |
 | MSA DB | `bom__flat` — all component rows, grouped in memory by owning BOM |
-| MSA DB | `list__sku` — active SKUs |
+| MSA DB | `list__sku` — active SKUs (name + description) |
 
 ### Outputs
 | Target | Details |

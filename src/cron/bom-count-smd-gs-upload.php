@@ -107,12 +107,12 @@ try {
 
     // 3. Build the sheet payload
     $devices = $MsaDB->query(
-        "SELECT id, name FROM list__sku WHERE isActive = 1 AND name NOT LIKE '%_INTER' ORDER BY name ASC",
+        "SELECT id, name, description FROM list__sku WHERE isActive = 1 AND name NOT LIKE '%_INTER' ORDER BY name ASC",
         \PDO::FETCH_ASSOC
     );
 
     $result = [
-        ["SKU", "Ilość SMD", "Liczba typów SMD", "Typy SMD"]
+        ["SKU", "Opis", "Ilość SMD", "Liczba typów SMD", "Typy SMD"]
     ];
 
     foreach ($devices as $device) {
@@ -129,6 +129,7 @@ try {
 
         $result[] = [
             $device['name'],
+            (string)($device['description'] ?? ''),
             round($smd['total'], 4),
             count($smd['types']),
             implode("\n", $types)
