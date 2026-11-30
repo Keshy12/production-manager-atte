@@ -54,13 +54,15 @@ try {
     foreach ($skuBom as $row) $skuBomByDevice[$row['sku_id']] = $row['bom_id'];
 
     /**
-     * Counts total SMD quantity for a BOM node.
+     * Collects total SMD quantity and a per-SMD-type breakdown for a BOM node.
      * SMD appear only inside THT BOMs, so SKU -> THT -> SMD and SKU -> SKU -> ... paths
      * have to be expanded recursively, multiplying quantities on the way down.
+     *
+     * @return array ['total' => float, 'types' => [smdId => qty]]
      */
     $countSmd = function ($type, $deviceId, $multiplier, $visited = []) use (&$countSmd, &$flat, &$skuBomByDevice, &$thtDefaultBom, &$thtFallbackBom) {
         $key = $type . '_' . $deviceId;
-        if (isset($visited[$key])) return 0; // cycle guard
+        if (isset($visited[$key])) return ['total' => 0.0, 'types' => []]; // cycle guard
         $visited[$key] = true;
 
         if ($type === 'sku') {
@@ -73,20 +75,35 @@ try {
         }
 
         $total = 0.0;
+        $types = [];
         foreach ($rows as $row) {
             $qty = (float)$row['quantity'] * $multiplier;
 
             if (!empty($row['smd_id'])) {
                 // Leaf: SMD board used by this BOM
                 $total += $qty;
+                $types[$row['smd_id']] = ($types[$row['smd_id']] ?? 0.0) + $qty;
             } elseif (!empty($row['sku_id'])) {
-                $total += $countSmd('sku', $row['sku_id'], $qty, $visited);
+                $sub = $countSmd('sku', $row['sku_id'], $qty, $visited);
+                $total += $sub['total'];
+                foreach ($sub['types'] as $smdId => $subQty) {
+                    $types[$smdId] = ($types[$smdId] ?? 0.0) + $subQty;
+                }
             } elseif (!empty($row['tht_id'])) {
-                $total += $countSmd('tht', $row['tht_id'], $qty, $visited);
+                $sub = $countSmd('tht', $row['tht_id'], $qty, $visited);
+                $total += $sub['total'];
+                foreach ($sub['types'] as $smdId => $subQty) {
+                    $types[$smdId] = ($types[$smdId] ?? 0.0) + $subQty;
+                }
             }
         }
-        return $total;
+        return ['total' => $total, 'types' => $types];
     };
+
+    // SMD names for the type breakdown column
+    $smdInfo = $MsaDB->query("SELECT id, name FROM list__smd", \PDO::FETCH_ASSOC);
+    $smdNames = [];
+    foreach ($smdInfo as $row) $smdNames[$row['id']] = $row['name'];
 
     // 3. Build the sheet payload
     $devices = $MsaDB->query(
@@ -95,14 +112,26 @@ try {
     );
 
     $result = [
-        ["SKU", "Ilość SMD"]
+        ["SKU", "Ilość SMD", "Liczba typów SMD", "Typy SMD"]
     ];
 
     foreach ($devices as $device) {
-        $smdQty = $countSmd('sku', $device['id'], 1.0);
+        $smd = $countSmd('sku', $device['id'], 1.0);
+        if ($smd['total'] <= 0) continue; // SKU without SMD boards is not listed
+
+        // Type breakdown: "NAME (qty)" per distinct SMD, sorted by quantity desc
+        arsort($smd['types']);
+        $types = [];
+        foreach ($smd['types'] as $smdId => $qty) {
+            $name = $smdNames[$smdId] ?? "Unknown SMD ($smdId)";
+            $types[] = $name . ' (' . rtrim(rtrim(number_format($qty, 4, '.', ''), '0'), '.') . ')';
+        }
+
         $result[] = [
             $device['name'],
-            round($smdQty, 4)
+            round($smd['total'], 4),
+            count($smd['types']),
+            implode(', ', $types)
         ];
     }
 

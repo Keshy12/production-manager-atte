@@ -362,7 +362,16 @@ Anonymous function `$flattenBom` (lines 40–93) — recursive closure with path
 **File:** `src/cron/bom-count-smd-gs-upload.php`
 
 ### Purpose
-Counts, for every **active SKU** (excluding names ending in `_INTER`), how many SMD boards it needs, and writes `SKU | Ilość SMD` to Google Sheet tab `ds_php_bom_count_smd`.
+Counts, for every **active SKU** (excluding names ending in `_INTER`), how many SMD boards it needs, and writes four columns to Google Sheet tab `ds_php_bom_count_smd`:
+
+| Column | Meaning |
+|---|---|
+| `SKU` | SKU name |
+| `Ilość SMD` | Total SMD boards per one piece of the SKU (all types) |
+| `Liczba typów SMD` | Number of distinct SMD types used |
+| `Typy SMD` | Breakdown — `SMD_NAME (qty)` per distinct type, sorted by quantity desc |
+
+SKUs without any SMD are skipped (no row written).
 
 SKU BOMs contain no direct SMD rows — SMD live inside THT BOMs. The job therefore expands the BOM tree recursively (`SKU → THT → SMD` and `SKU → SKU → …`), multiplying quantities at every level, so the value is the total number of SMD boards per one piece of the SKU.
 
@@ -660,7 +669,7 @@ Rehearsed on a dev copy of production (3772 receipts / 8939 items / 2690 POs): ~
 | `flowpin-sku-update` | `flowpin.lock` (non-blocking) | `inventory__*`, checkpoints, progress | — (local logs) | Full ERP sync; per-record transactions + checkpoints |
 | `bom-flat-tht-gs-upload` | `bom_flat_tht_gs_upload.lock` | — | `ds_php_bom_flat_tht` (spreadsheet 2) | Recursive BOM flatten, single-level source |
 | `bom-flat-sku-gs-upload` | `bom_flat_sku_gs_upload.lock` | — | `ds_php_bom_flat_sku` (spreadsheet 2) | Recursive BOM flatten, 3-level source path |
-| `bom-count-smd-gs-upload` | `bom_count_smd_gs_upload.lock` | — | `ds_php_bom_count_smd` (spreadsheet 2) | Recursive SKU→THT→SMD expansion; SMD quantity per SKU |
+| `bom-count-smd-gs-upload` | `bom_count_smd_gs_upload.lock` | — | `ds_php_bom_count_smd` (spreadsheet 2) | Recursive SKU→THT→SMD expansion; SMD quantity + type breakdown per SKU |
 | `import-procurement-history-from-gsheet` | `procurement_history_import.lock` | `purchase__*`, `list__vendor.default_currency`, `purchase__number_counter` | — (read-only) | One-shot historical migration; safe re-run |
 | `deactivate-empty-vendors` | *(none)* | `list__vendor.isActive`, `list__vendor.comment` | — | One-shot catalogue clean-up; dry-run by default; never overwrites a comment |
 | `migrate-purchase-delivery-schema` | *(none)* | `purchase__delivery*`, `purchase__order_receipt(_item)`, `ref__transfer_group_types`, `purchase__order.state` (legacy cleanup) | — | One-shot, idempotent, `--dry-run`; schema for invoice-driven reception + legacy `in_progress` cleanup |
