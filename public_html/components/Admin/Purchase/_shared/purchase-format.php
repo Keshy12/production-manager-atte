@@ -218,8 +218,18 @@ if (!function_exists('prx_card_summary')) {
 }
 
 if (!function_exists('prx_summary_one_line')) {
-    /** Spacje/nowe linie w wartości sprowadzone do jednej linii. */
+    /**
+     * Spacje/nowe linie w wartości sprowadzone do jednej linii.
+     *
+     * Musi dawać taki sam wynik jak `summaryOneLine()` w
+     * ../_shared/purchase-helpers.js — oba wyniki składają podsumowanie
+     * karty, które ma być bajt w bajt takie samo po obu stronach.
+     *
+     * PCRE z modyfikatorem `/u` traktuje `\s` jako spacje Unicode, ale
+     * nie obejmuje U+FEFF (BOM / zero-width no-break space), a JS `/\s/`
+     * obejmuje — dlatego dokładamy go jawnie.
+     */
     function prx_summary_one_line($value): string {
-        return trim((string)preg_replace('/\s+/u', ' ', (string)$value));
+        return trim((string)preg_replace('/[\s\x{FEFF}]+/u', ' ', (string)$value));
     }
 }

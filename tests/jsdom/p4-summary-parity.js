@@ -79,6 +79,13 @@ const cases = [
     { label: 'wieloliniowa wartość', items: [
         { label: 'adres', kind: 'value', value: 'ul. Testowa 1\n   mieszkanie 5' },
     ] },
+    { label: 'spacje Unicode (NBSP, wąska NBSP, twarda spacja)', items: [
+        { label: 'nazwa', kind: 'strong', value: 'Kondensator\u00a0100nF\u202fX' },
+        { label: 'adres', kind: 'value', value: 'ul. Testowa\u30001' },
+    ] },
+    { label: 'U+FEFF (BOM)', items: [
+        { label: 'nazwa', kind: 'strong', value: 'ACME\ufeffSp. z o.o.' },
+    ] },
 ];
 
 for (const c of cases) {
