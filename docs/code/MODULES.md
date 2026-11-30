@@ -166,7 +166,7 @@
 - Sheets sync exports: warehouse data, BOM_FLAT, BOM_FLAT_SKU, warehouse comparison
 - Import orders from Sheets creates commissions and transfers
 
-#### Admin/Purchase/ — Procurement Module — Master Data (P1) (33 files)
+#### Admin/Purchase/ — Procurement Module — Master Data (P1) (62 files)
 
 **Purpose:** Manage vendors (dostawcy), their contact persons, producers (producenci), and the per-(vendor × producer × part) catalog row. This is Phase 1 of the procurement module — RFQ/PO/receipt flows come in later phases (see `docs/procurement/PLAN.md`).
 
@@ -179,9 +179,18 @@
 - `Vendors/table-row-template.php`, `Vendors/vendors-view.js`
 
 **Key files (Producers):**
-- `Producers/producers-view.php`, `Producers/modals.php`
-- `Producers/producer-{add,update,toggle-active,get}.php`
-- `Producers/table-row-template.php`, `Producers/producers-view.js`
+- `Producers/producers-view.php` — list page markup: header, stat tiles (filter shortcuts), toolbar, results line, table shell. The URLs it needs (add/edit) are rendered server-side and passed to the JS as `data-add-url` / `data-edit-url`
+- `Producers/producers-view.js` — list logic (filters, tiles, pagination, rows); one namespace object `window.ProducersPage`
+- `Producers/producer-list.php` — `POST` endpoint behind the list; returns `{success, rows, total, page, itemsPerPage, stats}`
+- `Producers/producers-ui.css` — list styles on top of `purchases/receipts/receipts-ui.css`
+- `Producers/edit/producer-edit-view.php` — dual-mode dedicated edit/create page (rendered on `GET /admin/purchase/producers/edit`; `?id=N` for EDIT, absent/zero for CREATE). The three form cards and the vendor-parts modal live in `Producers/edit/partials/`
+- `Producers/edit/producer-edit-save.php` — `POST` endpoint that backs the edit page (create + update). Returns JSON for AJAX; without JavaScript it answers 303 and redirects back to the edit page
+- `Producers/edit/producer-edit-view.js` — dirty-form enable, AJAX submit, collapsible cards
+- `Producers/edit/producer-edit-ui.css` — edit styles (collapsible card system, `pre-` prefix)
+
+**Shared helpers (all Admin/Purchase pages):**
+- `_shared/purchase-helpers.js` — one copy of `esc` / `escAttr` / `fmtQty` / `fmtMoney` / `plural` / `triBool` / the skeleton-row builder / the pager buttons, exposed as `window.PurchaseUI`
+- `_shared/purchase-format.php` — one copy of the PHP-side helpers: `prx_url()`, `prx_esc()`, `prx_fmt_qty()`, `prx_count_label()`, `prx_render_packs()`, `prx_summary_missing()`, `prx_summary_one_line()`
 
 **Key files (VendorParts):**
 - `VendorParts/vendor-parts-view.php` — list with 4 searchable FK dropdowns (vendor/producer/part/unit); renders rows from `vendor-parts-view.js`
@@ -195,7 +204,7 @@
 **Key Utils classes (foundation, `Atte\Utils\Purchase\Master`):**
 - `Vendor` + `VendorRepository` — CRUD + `countVendorParts`, `countSuppliers`
 - `VendorSupplier` + `VendorSupplierRepository` — contact persons per vendor
-- `Producer` + `ProducerRepository` — manufacturer catalogue
+- `Producer` + `ProducerRepository` — manufacturer catalogue; `ProducerRepository::create()` honours `isActive` and rejects a duplicate name, `update()` writes name + comment + status in one statement and returns `false` for a missing row
 - `VendorPart` + `VendorPartRepository` — joined queries against `list__vendor`, `list__producer`, `list__parts`, `part__unit`; `existsForVendorAndPartNo()` for uniqueness
 
 **Database tables:**

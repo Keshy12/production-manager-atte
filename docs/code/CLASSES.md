@@ -360,16 +360,19 @@ Vendor / producer / RFQ / PO / receipt domain — added in v1.6 (`feature/compon
 **File:** `src/classes/Utils/Purchase/Master/class-producer.php` — component manufacturer.
 
 - Constructor: `__construct(array $row)`.
-- Public typed properties: `id`, `name`, `isActive`, `comment`.
+- Public typed properties: `id`, `name`, `isActive`, `comment`, `vendorPartCount` (hydrated by `ProducerRepository::search()`).
 - No methods — pure data.
 
 #### ProducerRepository
 **File:** `src/classes/Utils/Purchase/Master/class-producerrepository.php` — CRUD over `list__producer`.
 
-- `getById`, `getAll(bool $onlyActive = false)`, `getByName(string $name): ?Producer` (used by the Sheets importer to dedup by business key).
-- `create(...)` / `update(...)` / `toggleActive(...)` — standard.
+- `getById(int $id): ?Producer` — one row by id.
+- `create(string $name, ?string $comment = null, bool $isActive = true): int` — returns the new id. Throws `InvalidArgumentException` for an empty name or a duplicate name (the table has **no** unique index on `name`, so the check lives in the repository). `isActive` is written as given — it is never hard-coded.
+- `update(int $id, string $name, ?string $comment, bool $isActive): bool` — name + comment + status in **one** `UPDATE` (no second call for the status, so the row can never be half-written). Returns `false` when no row with that id exists (the endpoint then reports "not found" instead of a false success). Throws `InvalidArgumentException` for an empty or duplicate name.
+- `count(array $filters): int`, `search(array $filters, int $page = 1, int $itemsPerPage = 25): array` — the filter map is documented in `buildSearchWhere()` (`status`, `search`, `hasArticles`).
+- The dead `getAll()` / `getByName()` / `countVendorParts()` methods were removed (no call sites — the Sheets importer queries `list__producer` directly).
 
-**Used by:** `Producers` admin view; `seed-component-procurement-from-gsheet.php` (creates producers on first sight); `VendorPart` (FK target).
+**Used by:** `Producers` admin view (`Admin/Purchase/Producers/**`); `VendorPart` (FK target). The Sheets importer (`seed-component-procurement-from-gsheet.php`) creates producers with its own SQL, not through this repository.
 
 #### VendorPart
 **File:** `src/classes/Utils/Purchase/Master/class-vendorpart.php` — the (vendor × producer × part) catalog row, known internally as the "OrderVariant".
@@ -484,7 +487,7 @@ Six classes in `src/classes/Utils/Purchase/Order/` back the delivery page (`/pur
 - **`DeliveryMatcher`** (`class-deliverymatcher.php`) — `match(int $deliveryId, bool $lockForUpdate = false): array{lines, errors, po, candidates}`. Read-only planner that distributes invoice lines over open PO items of the same vendor (PO states `confirmed` / `in_progress` / `partially_received`; `OPEN_PO_STATES`). Manual allocations (`is_manual = 1`) are applied first and never re-split; the rest is auto-allocated preferring PO price = invoice price (tolerance `PRICE_TOLERANCE` = 0.0001), then earliest `COALESCE(item, header)` delivery date, then `confirmed_at`, then PO id. What fits nowhere is reported as surplus. Persisting the plan is the job of `PurchaseActionHandler`.
 
 #### PurchaseActionHandler
-**File:** `src/classes/Utils/Purchase/Order/class-purchaseactionhandler.php` (~460 lines) — the single orchestrator for all multi-step procurement operations. Instantiated per-request (holds no state); constructors injects the four transactional repos (`RFQRepository`, `RFQItemRepository`, `PurchaseOrderRepository`, `PurchaseOrderItemRepository`) plus the four master repos it needs to look up vendors / parts. Uses `MsaDB->db->beginTransaction()` for atomic writes and reuses the existing `TransferGroupManager` for the `inventory__parts` writes that close the receiving loop into the warehouse.
+**File:** `src/classes/Utils/Purchase/Order/class-purchaseactionhandler.php` (~3,100 lines) - the single orchestrator for all multi-step procurement operations. Instantiated per-request (holds no state); constructors injects the four transactional repos (`RFQRepository`, `RFQItemRepository`, `PurchaseOrderRepository`, `PurchaseOrderItemRepository`) plus the four master repos it needs to look up vendors / parts. Uses `MsaDB->db->beginTransaction()` for atomic writes and reuses the existing `TransferGroupManager` for the `inventory__parts` writes that close the receiving loop into the warehouse.
 
 - `createDocument(string $type, int $vendorId, int $userId): int` — creates an RFQ (`type='rfq'`) or PO (`type='po'`) in `state='draft'`. Auto-allocates the next number via `allocateDocumentNumber()`; admin can override before sending.
 - `addItem(string $type, int $docId, array $itemData): int` — appends one line item to an existing draft RFQ (`type='rfq'`) or PO (`type='po'`). Dispatches to `RFQItemRepository::create()` / `PurchaseOrderItemRepository::create()` with `picked_pack_size` plumbed through (must be `> 0` when provided, null otherwise). `unit_price` is nullable on both item types (NULL = "cena nieustalona"). Used by the Koszyk `cart-create-document.php` endpoint.
