@@ -249,9 +249,6 @@ foreach ($vrMoreValues as $vrMoreValue) {
 // odświeża te same teksty przy każdej zmianie pola — format musi być
 // identyczny po obu stronach, dlatego obie strony używają wspólnego
 // helpera (prx_card_summary() / PurchaseUI.cardSummary()).
-$vrEsc = static function ($s): string {
-    return prx_esc($s);
-};
 
 // Dane podstawowe: nazwa · waluta · adres.
 $vrName = trim($vendorName);
