@@ -202,7 +202,24 @@ const asText = (d) => (typeof d === 'string' ? d : JSON.stringify(d || {}));
 
     // --- Lista artykułów u dostawcy ---
     requests.length = 0;
-    nextResponse = { success: true, rows: [], total: 0, page: 1, itemsPerPage: 10, pages: 0 };
+    nextResponse = {
+        success: true,
+        rows: [{
+            id: 5,
+            partName: 'Kondensator 100nF',
+            producerName: 'Murata',
+            unitName: 'szt.',
+            vendorPartNo: 'V-123',
+            producerPartNo: 'P-456',
+            comment: 'Komentarz artykułu',
+            isActive: true,
+            packQuantities: [10, 100],
+        }],
+        total: 1,
+        page: 1,
+        itemsPerPage: 10,
+        pages: 1,
+    };
     window.VendorsEditParts.load(1);
     await new Promise((r) => setTimeout(r, 50));
     check('lista artykułów odpytuje vendor-parts-modal-list.php',
@@ -213,6 +230,17 @@ const asText = (d) => (typeof d === 'string' ? d : JSON.stringify(d || {}));
         requests.length ? asText(lastRequest().data) : '');
     check('lista artykułów NIE wysyła per_page',
         requests.length === 1 && asText(lastRequest().data).indexOf('per_page') === -1);
+    // Sama odpowiedź nie wystarczy — wiersze muszą być wyrenderowane.
+    // (Bez `seq` na module `++this.seq` dawało NaN, a `NaN !== NaN`
+    // odrzucało odpowiedź: lista zostawała na szkielecie.)
+    check('lista artykułów renderuje wiersze',
+        $('#vrVpTBody tr').length === 1, 'wierszy: ' + $('#vrVpTBody tr').length);
+    check('lista artykułów pokazuje nazwę artykułu',
+        $('#vrVpTBody').text().indexOf('Kondensator 100nF') > -1, $('#vrVpTBody').text().trim());
+    check('lista artykułów pokazuje opakowania',
+        $('#vrVpTBody .vr-pack-badge').length === 2, 'plakietki: ' + $('#vrVpTBody .vr-pack-badge').length);
+    check('podsumowanie listy artykułów przestaje wczytywać',
+        $('#vrVpSummary').text().indexOf('Wczytywanie') === -1, $('#vrVpSummary').text().trim());
 
     fs.rmSync(htmlDir, { recursive: true, force: true });
     console.log('\n' + (fails === 0 ? 'ALL PASS' : fails + ' FAILURES'));

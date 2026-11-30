@@ -31,6 +31,17 @@
         state: { q: '', status: 'all', packs: 'all', page: 1, total: null, pages: 0 },
         PER_PAGE: 10,
         COMMENT_TRUNCATE_AT: 200,
+        // Numer bieżącego żądania — każde nowe wywołanie unieważnia
+        // odpowiedź poprzedniego (`mySeq !== this.seq`). Bez tego pola
+        // `++this.seq` dawałoby NaN, a `NaN !== NaN` zawsze jest prawdą —
+        // odpowiedź byłaby odrzucana i lista nigdy by się nie rysowała.
+        seq: 0,
+        // Żądanie w toku (do przerwania przy nowym wywołaniu).
+        xhr: null,
+        // Czy lista była już wczytana (pierwsze wczytanie rysuje szkielet).
+        loadedOnce: false,
+        // Timer debounce wyszukiwarki.
+        timer: null,
 
         init: function (page) {
             this.page = page;
