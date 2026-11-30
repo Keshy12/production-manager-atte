@@ -22,6 +22,7 @@
  *
  * Wymiar „Artykuły u dostawców" ma tylko jeden przełącznik — kafelek
  * „Bez artykułów". W pasku filtrów nie ma segmentu artykułów.
+ * Status też sterowany jest wyłącznie z kafelków.
  *
  * Adresy (dodawanie, edycja) buduje serwer — patrz prx_url() w
  * ../../_shared/purchase-format.php — i przekazuje je do JS jako
@@ -77,7 +78,8 @@ $prGapsGroupHint  = 'niewykorzystani producenci';
            2. Druga grupa (podpis: $prGapsGroupLabel) — „Bez artykułów": jeden
               przełącznik, włączany i wyłączany osobno, także razem ze
               statusem.
-         Podpisy grup = te same słowa co etykiety w pasku filtrów. -->
+         To jedyne sterowniki obu wymiarów — pasek filtrów ma tylko
+         wyszukiwarkę i przycisk odświezenia. -->
     <div class="prx-stats" id="prStats">
 
         <div class="prx-stat-group" role="group" aria-labelledby="prStatGroupStatus">
@@ -128,19 +130,10 @@ $prGapsGroupHint  = 'niewykorzystani producenci';
                    aria-label="Szukaj producenta" autocomplete="off">
         </div>
 
-        <div class="prx-group">
-            <span class="prx-group-label" aria-hidden="true">Status</span>
-            <div class="rx-seg" role="group" aria-label="Status producenta — co najmniej jeden" id="prSegStatus">
-                <button type="button" data-status-flag="active" class="is-active" aria-pressed="true" aria-disabled="false">Aktywni</button>
-                <button type="button" data-status-flag="inactive" aria-pressed="false" aria-disabled="false">Nieaktywni</button>
-            </div>
-        </div>
-
-        <!-- Wymiar „Artykuły u dostawców" (hasArticles) ma tylko jeden
-             przełącznik — kafelek „Bez artykułów" w grupie kafelków.
-             W pasku filtrów go nie ma: kliknięcie kafelka włącza
-             filtrowanie tylko producentów bez artykułów, a kolejne
-             kliknięcie wraca do pełnej listy. -->
+        <!-- Wymiary filtrów są sterowane wyłącznie z kafelków nad
+             listą: „Aktywni / Nieaktywni" (status) oraz „Bez artykułów"
+             (artykuły u dostawców). Pasek filtrów ma tylko wyszukiwarkę
+             i przycisk odświezenia. -->
 
         <div class="prx-toolbar-end">
             <button type="button" id="prRefresh" class="btn btn-sm rx-btn-quiet" title="Wczytaj listę ponownie">

@@ -27,8 +27,8 @@
  *     both -> 'all'. At least one stays on: clicking the only lit one
  *     does nothing (it is marked aria-disabled + titled). There is no
  *     "Wszyscy" tile or button — "all" is simply both switches on.
- *     The toolbar's Status segment (Aktywni / Nieaktywni) uses the same
- *     data-status-flag buttons, painted from the same filterState.
+ *     The tiles are the only status control — the toolbar has no
+ *     status segment.
  *   - Second group ("Bez artykułów"): the single switch
  *     (data-dim / data-value). Clicking it while lit resets only that
  *     dimension to its default. It is the ONLY control of the
@@ -162,12 +162,12 @@
                 $(this).toggleClass('is-active', on).attr('aria-pressed', on ? 'true' : 'false');
             });
 
-            // Status switches (tiles + toolbar buttons). The only lit one is
+            // Status switches (tiles only). The only lit one is
             // "locked": still focusable, but aria-disabled and explained in
             // its tooltip so the dead click is understandable.
             const flags = this.statusFlags(f.status);
             const lockTitle = this.STATUS_LOCK_TITLE;
-            $('#producersView [data-status-flag]').each(function () {
+            $('#prStats [data-status-flag]').each(function () {
                 const $el = $(this);
                 const which = $el.attr('data-status-flag');
                 const other = which === 'active' ? 'inactive' : 'active';
@@ -485,9 +485,9 @@
             // elementu obiektem strony i `$(this).attr(...)` zwracałoby
             // undefined (wszystkie przyciski poza „Odśwież" milczały).
 
-            // Status switches (tiles and toolbar buttons alike): flip one, keep
-            // at least one lit.
-            $('#producersView').on('click', '[data-status-flag]', function () {
+            // Status switches (tiles only — the toolbar has no status
+            // segment any more): flip one, keep at least one lit.
+            $('#prStats').on('click', '[data-status-flag]', function () {
                 ProducersPage.toggleStatus($(this).attr('data-status-flag'));
             });
 

@@ -111,7 +111,6 @@
     transform: none;
     box-shadow: inset 0 0 0 1px var(--rx-tone);
 }
-.prx-page .rx-seg button.is-locked { cursor: not-allowed; }
 
 @media (max-width: 575.98px) {
     .prx-page .prx-stats { gap: .75rem; }
@@ -127,25 +126,8 @@
 
 /* ---- Pasek filtrów -------------------------------------------------- */
 
-/* Segment z małą etykietą z lewej: dwie grupy przycisków obok siebie
-   są nieczytelne bez podpisu, czego dotyczą. */
-.prx-page .prx-group {
-    display: inline-flex;
-    align-items: center;
-    gap: .4rem;
-}
-.prx-page .prx-group-label {
-    font-size: .66rem;
-    font-weight: 700;
-    letter-spacing: .07em;
-    text-transform: uppercase;
-    color: var(--rx-faint);
-    white-space: nowrap;
-}
-@media (max-width: 575.98px) {
-    .prx-page .prx-group { flex: 1 1 100%; flex-wrap: wrap; }
-    .prx-page .prx-group .rx-seg { flex: 1 1 100%; }
-}
+/* Pasek ma tylko wyszukiwarkę i przycisk odświezenia — wszystkie
+   wymiary filtrów sterowane są z kafelków nad listą. */
 
 /* Linijka wyników: podsumowanie po lewej, paginacja górna po prawej. */
 .prx-page .prx-filterbar { flex-wrap: wrap; }
