@@ -4,12 +4,12 @@
  * UX helpers for the dedicated producer edit/create page.
  *
  * Three responsibilities:
- *   1. Dirty-form enable — the submit button starts disabled (rendered
- *      that way by the PHP view). Any user input — typing in a text
- *      field, toggling a radio — enables it. Once enabled, it stays
- *      enabled: the AJAX submit handler re-disables it on click and
- *      re-enables it on failure, so the operator can tweak the form
- *      further after an error.
+ *   1. Dirty-form enable — the submit button starts disabled (JS turns
+ *      it off on load, so the form still works without JavaScript) and
+ *      any user input — typing in a text field, toggling a radio —
+ *      enables it. Once enabled, it stays enabled: the AJAX submit
+ *      handler re-disables it on click and re-enables it on failure, so
+ *      the operator can tweak the form further after an error.
  *   2. AJAX form submit — intercept the form's submit event, POST to
  *      producer-edit-save.php, show the response as an inline alert
  *      (success or error) in #prFormAlertHost. On a successful CREATE,
@@ -24,13 +24,27 @@
  *        re-opens the card that holds a field the browser rejects, and
  *        drives the "Rozwiń/Zwiń wszystko" link.
  *
- * The form has no `action` attribute so the browser would POST to
- * the current URL on submit (the view file, which would just
- * re-render the form and lose the input). We intercept the submit
- * and POST the serialized form data to the dedicated save endpoint.
+ * Podsumowania kart muszą być bajt w bajt takie same, jak te, które
+ * renderuje PHP (producer-edit-view.php) — PHP używa htmlspecialchars
+ * z ENT_QUOTES, więc JS też używa escAttr() (esc() nie escapuje
+ * cudzysłowu).
  */
-(function() {
+(function (window, $) {
     'use strict';
+
+    const PurchaseUI = window.PurchaseUI;
+
+    // Katalog, w którym leży ten skrypt — z niego bierzemy adres
+    // endpointu zapisu, więc nie ma na sztywno wpisanego prefiksu
+    // '/atte_ms_new'.
+    const selfUrl = (document.currentScript && document.currentScript.src)
+        ? document.currentScript.src.split(/[?#]/)[0]
+        : '';
+    const moduleDir = selfUrl ? selfUrl.replace(/[^/]+$/, '') : '';
+
+    // Timer auto-zamykania alertu — zmienna w domknięciu (nie na
+    // obiekcie funkcji).
+    let dismissTimer = null;
 
     // ============================================================
     // Inline alert helper
@@ -47,7 +61,7 @@
         let $alert = $('#prFormAlert');
         if ($alert.length === 0) {
             $alert = $(
-                '<div id="prFormAlert" class="alert alert-dismissible fade show" role="alert" style="display:none">'
+                '<div id="prFormAlert" class="alert alert-dismissible fade show pre-form-alert is-hidden" role="alert">'
                 + '<i class="bi bi-exclamation-triangle"></i> '
                 + '<span class="pr-form-alert-text"></span>'
                 + '<button type="button" class="close" data-dismiss="alert" aria-label="Zamknij">'
@@ -62,45 +76,185 @@
 
         $alert.removeClass('alert-danger alert-success alert-warning alert-info')
               .addClass('alert-' + kind)
-              .show();
+              .removeClass('is-hidden');
         $alert.find('.pr-form-alert-text').text(message);
 
-        if (prFlash._dismissTimer) {
-            clearTimeout(prFlash._dismissTimer);
-            prFlash._dismissTimer = null;
+        if (dismissTimer) {
+            clearTimeout(dismissTimer);
+            dismissTimer = null;
         }
         if (kind === 'success' || kind === 'info' || kind === 'warning') {
-            prFlash._dismissTimer = setTimeout(function() {
+            dismissTimer = setTimeout(function() {
                 $alert.fadeOut(200, function() { $(this).remove(); });
             }, 3000);
         }
     }
 
-    // Escapes text for HTML (same as the vendor page's helper).
-    function esc(str) {
-        return $('<div>').text(str == null ? '' : String(str)).html();
+    // ============================================================
+    // Zwijane karty formularza (wszystkie trzy)
+    // ============================================================
+    // Karty startują zwinięte (PHP: `collapsed` na przycisku, bez `show`
+    // na ciele) i pokazują jednolinijkowe podsumowanie wartości. Zwinięcie
+    // to tylko CSS (Bootstrap collapse, display:none) — pola zostają w DOM
+    // i w #prEditForm, więc $form.serialize() wysyła je także ze zwiniętej
+    // karty. Tutaj trzy rzeczy:
+    //   1. podsumowania żyją razem z polami (i po zapisie, `pr:saved`) —
+    //      format musi być identyczny z tym z producer-edit-view.php,
+    //   2. jeśli przeglądarka odrzuca pole w zwiniętej karcie (wymagana
+    //      nazwa), karta się rozwija i walidacja jest pokazana ponownie —
+    //      bez tego submit po cichu nic nie robi, bo przeglądarka nie
+    //      może ustawić fokusu na ukrytym polu,
+    //   3. „Rozwiń wszystko" / „Zwiń wszystko" + klik w podsumowanie.
+    function initCards() {
+        const form = document.getElementById('prEditForm');
+        if (!form) return;   // „Producent nie istnieje" — brak formularza
+
+        const $form = $(form);
+        const $bodies = $form.find('.pre-card > .collapse');
+
+        // Tekst z pola, bez białych znaków na brzegach.
+        function val(selector) {
+            return String($(selector).val() == null ? '' : $(selector).val()).trim();
+        }
+
+        // Wartość do jednej linii (kolejne białe znaki → jedna spacja).
+        function oneLine(s) {
+            return String(s).replace(/\s+/g, ' ').trim();
+        }
+
+        // Ustawia linijkę podsumowania: html (już zabezpieczony przez
+        // escAttr()) + title. Bez podanego `title` jest nim sam tekst
+        // linijki.
+        function setSummary(id, html, title) {
+            const $el = $('#' + id);
+            $el.html(html);
+            $el.attr('title', title === undefined ? $el.text() : title);
+        }
+
+        // Pole bez wartości: sama nazwa pola w stylu „brak".
+        function missing(name) {
+            return '<span class="pre-sum-missing">' + PurchaseUI.escAttr(name) + '</span>';
+        }
+
+        // ---- Dane podstawowe: nazwa ----
+        function refreshBasicSummary() {
+            const name = val('#pr_edit_name');
+            setSummary('prBasicSummary',
+                name !== '' ? '<strong>' + PurchaseUI.escAttr(name) + '</strong>' : missing('nazwa'),
+                'nazwa: ' + (name !== '' ? oneLine(name) : '—'));
+        }
+
+        // ---- Status ----
+        function refreshStatusSummary() {
+            const active = $form.find('input[name="isActive"]:checked').val() === '1';
+            setSummary('prStatusSummary',
+                '<span class="pre-sum-dot ' + (active ? 'is-on' : 'is-off') + '" aria-hidden="true"></span>'
+                + (active ? 'Aktywny' : 'Nieaktywny'));
+        }
+
+        // ---- Więcej: komentarz ----
+        function refreshMoreSummary() {
+            const comment = oneLine(val('#pr_edit_comment'));
+            setSummary('prMoreSummary',
+                comment !== '' ? PurchaseUI.escAttr(comment) : missing('komentarz'),
+                'komentarz: ' + (comment !== '' ? comment : '—'));
+        }
+
+        function refreshSummaries() {
+            refreshBasicSummary();
+            refreshStatusSummary();
+            refreshMoreSummary();
+        }
+        $form.on('input change', 'input, select, textarea', refreshSummaries);
+        // Po udanym zapisie podsumowania odzwierciedlają to, co zapisano.
+        $form.on('pr:saved', refreshSummaries);
+
+        // ---- Walidacja pola w zwiniętej karcie ----
+        // `invalid` nie bąbelkuje — nasłuch w fazie przechwytywania.
+        // Przeglądarka wysyła `invalid` dla KAŻDEGO błędnego pola, więc
+        // licznik czeka, aż otworzą się wszystkie potrzebne karty, i
+        // dopiero potem raz wywołuje reportValidity() (dymek ląduje na
+        // pierwszym błędnym, już widocznym polu).
+        let opening = 0;
+        form.addEventListener('invalid', function(e) {
+            const $body = $(e.target).closest('.pre-card > .collapse');
+            if ($body.length === 0) return;
+            if ($body.hasClass('show') || $body.hasClass('collapsing')) return;
+            opening++;
+            $body.one('shown.bs.collapse', function() {
+                opening--;
+                if (opening === 0) { form.reportValidity(); }
+            });
+            $body.collapse('show');
+        }, true);
+
+        // ---- Klik w podsumowanie rozwija kartę ----
+        // Cała zwinięta karta jest jednym celem. Podsumowanie jest też
+        // dostępne z klawiatury (role="button" + tabindex w PHP), więc
+        // Enter i Spacja rozwijają kartę tak samo jak klik (B135).
+        // Klawiaturą i czytnikiem ekranu służy też przycisk nagłówka.
+        // Zaznaczanie tekstu nie rozwija.
+        function toggleCardFromSummary($summary) {
+            const sel = window.getSelection ? String(window.getSelection()) : '';
+            if (sel !== '') return;
+            $summary.closest('.pre-card').find('> .pre-card-toggle-h > .pre-card-head--toggle')[0].click();
+        }
+        $form.on('click', '.pre-card-summary', function() {
+            toggleCardFromSummary($(this));
+        });
+        $form.on('keydown', '.pre-card-summary', function(e) {
+            if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+                e.preventDefault();
+                toggleCardFromSummary($(this));
+            }
+        });
+
+        // ---- Rozwiń wszystko / Zwiń wszystko ----
+        const $toggleAll = $('#prToggleAllCards');
+
+        function syncToggleAll() {
+            const anyClosed = $bodies.not('.show').length > 0;
+            $toggleAll.find('.pre-tools-label').text(anyClosed ? 'Rozwiń wszystko' : 'Zwiń wszystko');
+            $toggleAll.find('.bi')
+                .toggleClass('bi-arrows-expand', anyClosed)
+                .toggleClass('bi-arrows-collapse', !anyClosed);
+        }
+        $bodies.on('shown.bs.collapse hidden.bs.collapse', syncToggleAll);
+
+        $toggleAll.on('click', function() {
+            const anyClosed = $bodies.not('.show').length > 0;
+            // Tylko karty, które nie są w trakcie animacji.
+            $bodies.not('.collapsing').collapse(anyClosed ? 'show' : 'hide');
+        });
+        syncToggleAll();
     }
 
     // ============================================================
     // Dirty-form enable + AJAX submit
     // ============================================================
-    $(document).ready(function() {
+    function initForm() {
+        const $form = $('#prEditForm');
+        if ($form.length === 0) return;   // „Producent nie istnieje"
+
         const $submitBtn = $('#prSubmitBtn');
+
+        // Przycisk startuje wyłączony (HTML renderuje go aktywnego, żeby
+        // formularz działał bez JavaScriptu) — włączamy go dopiero po
+        // pierwszej zmianie pola.
+        $submitBtn.prop('disabled', true);
+
         function enableSubmit() { $submitBtn.prop('disabled', false); }
-        $('#prEditForm').on('input change', 'input, select, textarea', enableSubmit);
+        $form.on('input change', 'input, select, textarea', enableSubmit);
 
-        // Ścieżka z COMPONENTS_PATH (header.js) — jak na stronie
-        // dostawcy; zapas to dawna wartość na sztywno, gdyby stała
-        // nie była zdefiniowana.
-        const componentsPath = (typeof COMPONENTS_PATH !== 'undefined')
-            ? COMPONENTS_PATH
-            : window.location.origin + '/atte_ms_new/public_html/components';
-        const saveUrl = componentsPath + '/Admin/Purchase/Producers/edit/producer-edit-save.php';
+        // Ścieżka do endpointu z katalogu, w którym leży ten skrypt —
+        // bez wpisywania prefiksu instalacji na sztywno.
+        const saveUrl = $('#producerEditView').attr('data-save-url')
+            || (moduleDir + 'producer-edit-save.php');
 
-        $('#prEditForm').on('submit', function(e) {
+        $form.on('submit', function(e) {
             e.preventDefault();
-            const $form = $(this);
-            const $submit = $form.find('button[type="submit"]');
+            const $this = $(this);
+            const $submit = $this.find('button[type="submit"]');
             $submit.prop('disabled', true);
 
             // Wszystkie pola leżą wewnątrz #prEditForm (także w
@@ -108,7 +262,7 @@
             $.ajax({
                 url: saveUrl,
                 type: 'POST',
-                data: $form.serialize(),
+                data: $this.serialize(),
                 dataType: 'json',
             })
             .done(function(r) {
@@ -118,15 +272,13 @@
                     // freshly-created producer (mirrors the cart-view.js
                     // "open in new tab" pattern, just in same-tab).
                     if (r.edit_url) {
-                        // We can't reach the listing's history from here,
-                        // so just navigate; the listing reloads on visit.
-                        window.location.href = r.edit_url + '&created=1';
+                        window.location.href = r.edit_url;
                         return;
                     }
                     // On UPDATE — stay on the page, show success alert.
                     prFlash(r.message || 'Zapisano zmiany.', 'success');
                     // Podsumowania zwiniętych kart odzwierciedlają zapis.
-                    $form.trigger('pr:saved');
+                    $this.trigger('pr:saved');
                     // Keep the submit button disabled — the form is now
                     // clean against the DB. Any further input re-enables
                     // it via the dirty-form handlers above.
@@ -152,132 +304,10 @@
                 $(window).scrollTop(0);
             });
         });
+    }
+
+    $(document).ready(function () {
+        initForm();
+        initCards();
     });
-
-    // ============================================================
-    // Zwijane karty formularza (wszystkie trzy)
-    // ============================================================
-    // Karty startują zwinięte (PHP: `collapsed` na przycisku, bez `show`
-    // na ciele) i pokazują jednolinijkowe podsumowanie wartości. Zwinięcie
-    // to tylko CSS (Bootstrap collapse, display:none) — pola zostają w DOM
-    // i w #prEditForm, więc $form.serialize() wysyła je także ze zwiniętej
-    // karty. Tutaj trzy rzeczy:
-    //   1. podsumowania żyją razem z polami (i po zapisie, `pr:saved`) —
-    //      format musi być identyczny z tym z producer-edit-view.php,
-    //   2. jeśli przeglądarka odrzuca pole w zwiniętej karcie (wymagana
-    //      nazwa), karta się rozwija i walidacja jest pokazana ponownie —
-    //      bez tego submit po cichu nic nie robi, bo przeglądarka nie
-    //      może ustawić fokusu na ukrytym polu,
-    //   3. „Rozwiń wszystko" / „Zwiń wszystko" + klik w podsumowanie.
-    $(document).ready(function() {
-        const form = document.getElementById('prEditForm');
-        if (!form) return;   // „Producent nie istnieje" — brak formularza
-
-        const $form = $(form);
-        const $bodies = $form.find('.pre-card > .collapse');
-
-        // Tekst z pola, bez białych znaków na brzegach.
-        function val(selector) {
-            return String($(selector).val() == null ? '' : $(selector).val()).trim();
-        }
-
-        // Wartość do jednej linii (kolejne białe znaki → jedna spacja).
-        function oneLine(s) {
-            return String(s).replace(/\s+/g, ' ').trim();
-        }
-
-        // Ustawia linijkę podsumowania: html (już zabezpieczony przez
-        // esc()) + title. Bez podanego `title` jest nim sam tekst linijki.
-        function setSummary(id, html, title) {
-            const $el = $('#' + id);
-            $el.html(html);
-            $el.attr('title', title === undefined ? $el.text() : title);
-        }
-
-        // Pole bez wartości: sama nazwa pola w stylu „brak".
-        function missing(name) {
-            return '<span class="pre-sum-missing">' + esc(name) + '</span>';
-        }
-
-        // ---- Dane podstawowe: nazwa ----
-        function refreshBasicSummary() {
-            const name = val('#pr_edit_name');
-            setSummary('prBasicSummary',
-                name !== '' ? '<strong>' + esc(name) + '</strong>' : missing('nazwa'),
-                'nazwa: ' + (name !== '' ? oneLine(name) : '—'));
-        }
-
-        // ---- Status ----
-        function refreshStatusSummary() {
-            const active = $form.find('input[name="isActive"]:checked').val() === '1';
-            setSummary('prStatusSummary',
-                '<span class="pre-sum-dot ' + (active ? 'is-on' : 'is-off') + '" aria-hidden="true"></span>'
-                + (active ? 'Aktywny' : 'Nieaktywny'));
-        }
-
-        // ---- Więcej: komentarz ----
-        function refreshMoreSummary() {
-            const comment = oneLine(val('#pr_edit_comment'));
-            setSummary('prMoreSummary',
-                comment !== '' ? esc(comment) : missing('komentarz'),
-                'komentarz: ' + (comment !== '' ? comment : '—'));
-        }
-
-        function refreshSummaries() {
-            refreshBasicSummary();
-            refreshStatusSummary();
-            refreshMoreSummary();
-        }
-        $form.on('input change', 'input, select, textarea', refreshSummaries);
-        // Po udanym zapisie podsumowania odzwierciedlają to, co zapisano.
-        $form.on('pr:saved', refreshSummaries);
-
-        // ---- Walidacja pola w zwiniętej karcie ----
-        // `invalid` nie bąbelkuje — nasłuch w fazie przechwytywania.
-        // Przeglądarka wysyła `invalid` dla KAŻDEGO błędnego pola, więc
-        // licznik czeka, aż otworzą się wszystkie potrzebne karty, i
-        // dopiero wtedy raz wywołuje reportValidity() (dymek ląduje na
-        // pierwszym błędnym, już widocznym polu).
-        let opening = 0;
-        form.addEventListener('invalid', function(e) {
-            const $body = $(e.target).closest('.pre-card > .collapse');
-            if ($body.length === 0) return;
-            if ($body.hasClass('show') || $body.hasClass('collapsing')) return;
-            opening++;
-            $body.one('shown.bs.collapse', function() {
-                opening--;
-                if (opening === 0) { form.reportValidity(); }
-            });
-            $body.collapse('show');
-        }, true);
-
-        // ---- Klik w podsumowanie rozwija kartę ----
-        // Cała zwinięta karta jest jednym celem. Klawiaturą i czytnikiem
-        // ekranu służy przycisk nagłówka (podsumowanie nie jest w
-        // kolejności tabulacji). Zaznaczanie tekstu nie rozwija.
-        $form.on('click', '.pre-card-summary', function() {
-            const sel = window.getSelection ? String(window.getSelection()) : '';
-            if (sel !== '') return;
-            $(this).closest('.pre-card').find('> .pre-card-toggle-h > .pre-card-head--toggle')[0].click();
-        });
-
-        // ---- Rozwiń wszystko / Zwiń wszystko ----
-        const $toggleAll = $('#prToggleAllCards');
-
-        function syncToggleAll() {
-            const anyClosed = $bodies.not('.show').length > 0;
-            $toggleAll.find('.pre-tools-label').text(anyClosed ? 'Rozwiń wszystko' : 'Zwiń wszystko');
-            $toggleAll.find('.bi')
-                .toggleClass('bi-arrows-expand', anyClosed)
-                .toggleClass('bi-arrows-collapse', !anyClosed);
-        }
-        $bodies.on('shown.bs.collapse hidden.bs.collapse', syncToggleAll);
-
-        $toggleAll.on('click', function() {
-            const anyClosed = $bodies.not('.show').length > 0;
-            // Tylko karty, które nie są w trakcie animacji.
-            $bodies.not('.collapsing').collapse(anyClosed ? 'show' : 'hide');
-        });
-        syncToggleAll();
-    });
-})();
+})(window, jQuery);
