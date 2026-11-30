@@ -368,9 +368,9 @@ Counts, for every **active SKU** (excluding names ending in `_INTER`), how many 
 |---|---|
 | `SKU` | SKU name |
 | `Opis` | SKU description (`list__sku.description`) |
-| `Ilość SMD` | Total SMD boards per one piece of the SKU (all types) |
-| `Typy SMD` | Breakdown — one `SMD_NAME (qty)` per line, sorted by quantity desc |
 | `Liczba Typów` | Number of distinct SMD types used |
+| `Typy SMD` | Breakdown — one line per SMD type: `SMD_NAME (qty) — komponenty: OUT_SMD`, sorted by quantity desc. `OUT_SMD` is the number of components that SMD itself is built of (sum of quantities in that SMD's BOM); `n/d` when the SMD has no BOM |
+| `Suma komponentów` | Total components per one piece of the SKU — `sum over SMD types of (qty × OUT_SMD)` |
 
 The tab is written with `valueInputOption = 'RAW'` so the `\n` separators stay as in-cell line breaks (with `USER_ENTERED` Google Sheets parses the value as user input instead). `writeToSheet()` gained an optional 5th parameter `$valueInputOption` for this; all other callers keep the `USER_ENTERED` default.
 
@@ -389,6 +389,7 @@ Manual — the **BOM_COUNT_SMD** button in `/admin/synchronization/sheets` (BOM 
 | MSA DB | `bom__sku` — lowest active BOM per SKU |
 | MSA DB | `bom__flat` — all component rows, grouped in memory by owning BOM |
 | MSA DB | `list__sku` — active SKUs (name + description) |
+| MSA DB | `list__smd` — SMD name + `default_bom_id`; `bom__smd` — lowest active BOM as fallback |
 
 ### Outputs
 | Target | Details |

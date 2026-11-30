@@ -100,10 +100,38 @@ try {
         return ['total' => $total, 'types' => $types];
     };
 
-    // SMD names for the type breakdown column
-    $smdInfo = $MsaDB->query("SELECT id, name FROM list__smd", \PDO::FETCH_ASSOC);
+    // SMD names + their own BOM (OUT_SMD = number of components the SMD is built of)
+    $smdInfo = $MsaDB->query("SELECT id, name, default_bom_id FROM list__smd", \PDO::FETCH_ASSOC);
     $smdNames = [];
-    foreach ($smdInfo as $row) $smdNames[$row['id']] = $row['name'];
+    $smdDefaultBom = [];
+    foreach ($smdInfo as $row) {
+        $smdNames[$row['id']] = $row['name'];
+        $smdDefaultBom[$row['id']] = $row['default_bom_id'];
+    }
+
+    // Fallback BOMs (lowest active) for SMD devices without a default BOM
+    $smdFallback = $MsaDB->query(
+        "SELECT smd_id, MIN(id) AS bom_id FROM bom__smd WHERE isActive = 1 GROUP BY smd_id",
+        \PDO::FETCH_ASSOC
+    );
+    $smdFallbackBom = [];
+    foreach ($smdFallback as $row) $smdFallbackBom[$row['smd_id']] = $row['bom_id'];
+
+    // OUT_SMD per SMD device: sum of component quantities in that SMD's BOM
+    // (an SMD BOM contains parts only, so the sum is the number of components)
+    $outSmd = [];
+    foreach ($smdInfo as $row) {
+        $bomId = $row['default_bom_id'] ?: ($smdFallbackBom[$row['id']] ?? null);
+        if (!$bomId) {
+            $outSmd[$row['id']] = null; // no BOM at all - OUT_SMD unknown
+            continue;
+        }
+        $sum = 0.0;
+        foreach ($flat['smd_' . $bomId] ?? [] as $bomRow) {
+            $sum += (float)$bomRow['quantity'];
+        }
+        $outSmd[$row['id']] = $sum;
+    }
 
     // 3. Build the sheet payload
     $devices = $MsaDB->query(
@@ -112,27 +140,34 @@ try {
     );
 
     $result = [
-        ["SKU", "Opis", "Ilość SMD", "Typy SMD", "Liczba Typów"]
+        ["SKU", "Opis", "Liczba Typów", "Typy SMD", "Suma komponentów"]
     ];
 
     foreach ($devices as $device) {
         $smd = $countSmd('sku', $device['id'], 1.0);
         if ($smd['total'] <= 0) continue; // SKU without SMD boards is not listed
 
-        // Type breakdown: one SMD type per line, sorted by quantity desc
+        // Type breakdown: one SMD type per line, sorted by quantity desc.
+        // Each line shows how many of that SMD the SKU needs and how many
+        // components (OUT_SMD) that SMD is built of.
         arsort($smd['types']);
         $types = [];
+        $componentsSum = 0.0;
         foreach ($smd['types'] as $smdId => $qty) {
             $name = $smdNames[$smdId] ?? "Unknown SMD ($smdId)";
-            $types[] = $name . ' (' . rtrim(rtrim(number_format($qty, 4, '.', ''), '0'), '.') . ')';
+            $qtyLabel = rtrim(rtrim(number_format($qty, 4, '.', ''), '0'), '.');
+            $outSmdQty = $outSmd[$smdId] ?? null;
+            $outLabel = $outSmdQty === null ? 'n/d' : rtrim(rtrim(number_format($outSmdQty, 4, '.', ''), '0'), '.');
+            $types[] = $name . ' (' . $qtyLabel . ') — komponenty: ' . $outLabel;
+            if ($outSmdQty !== null) $componentsSum += $qty * $outSmdQty;
         }
 
         $result[] = [
             $device['name'],
             (string)($device['description'] ?? ''),
-            round($smd['total'], 4),
+            count($smd['types']),
             implode("\n", $types),
-            count($smd['types'])
+            round($componentsSum, 4)
         ];
     }
 
