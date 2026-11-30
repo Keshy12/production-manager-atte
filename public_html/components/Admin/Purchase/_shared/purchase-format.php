@@ -97,9 +97,50 @@ if (!function_exists('prx_summary_missing')) {
     /**
      * Pole bez wartości: sama krótka nazwa w stylu „brak" (kursywa +
      * wyblakły kolor). Wypełnione = jego wartość.
+     *
+     * `$cssClass` pozwala każdej stronie użyć własnej klasy znacznika
+     * (prefiks CSS jest różny na każdej stronie: `pre-`, `vxe-`).
      */
-    function prx_summary_missing(string $name): string {
-        return '<span class="pre-sum-missing">' . prx_esc($name) . '</span>';
+    function prx_summary_missing(string $name, string $cssClass = 'pre-sum-missing'): string {
+        return '<span class="' . htmlspecialchars($cssClass, ENT_QUOTES) . '">' . prx_esc($name) . '</span>';
+    }
+}
+
+if (!function_exists('prx_card_summary')) {
+    /**
+     * Linijka podsumowania zwiniętej karty formularza — jedno źródło
+     * prawdy dla formatu (HTML + tooltip).
+     *
+     * Każdy element `$items` to:
+     *   ['label' => 'nazwa', 'value' => 'ACME', 'html' => '<strong>ACME</strong>']
+     * - `label` — nazwa pola (pokazywana, gdy pole jest puste, i jako
+     *   prefiks w tooltipie),
+     * - `value` — wartość (pusta = pole puste),
+     * - `html` — opcjonalny gotowy fragment HTML zamiast escapowanej
+     *   wartości (np. nazwa w `<strong>`); wartość musi być wcześniej
+     *   escapowana przez wywołującego.
+     *
+     * Zwraca parę [html, tooltip] — html idzie do strony, tooltip do
+     * atrybutu `title`. Format jest bajt w bajt taki sam jak
+     * `PurchaseUI.cardSummary()` w ../_shared/purchase-helpers.js.
+     *
+     * @return array{0: string, 1: string}
+     */
+    function prx_card_summary(array $items, string $sep = ' · ', string $cssClass = 'pre-sum-missing'): array {
+        $htmlParts  = [];
+        $titleParts = [];
+        foreach ($items as $item) {
+            $label = (string)($item['label'] ?? '');
+            $value = trim((string)($item['value'] ?? ''));
+            if ($value === '') {
+                $htmlParts[]  = prx_summary_missing($label, $cssClass);
+                $titleParts[] = $label . ': —';
+                continue;
+            }
+            $htmlParts[]  = isset($item['html']) ? (string)$item['html'] : prx_esc($value);
+            $titleParts[] = $label . ': ' . prx_summary_one_line($value);
+        }
+        return [implode($sep, $htmlParts), implode($sep, $titleParts)];
     }
 }
 

@@ -91,6 +91,54 @@
         return null;
     }
 
+    // ---------- podsumowania zwiniętych kart ----------
+
+    /**
+     * Pole bez wartości: sama nazwa pola w stylu „brak".
+     * Klasa CSS jest parametrem — prefiks jest różny na każdej stronie
+     * (`pre-`, `vxe-`).
+     */
+    function summaryMissing(name, cssClass) {
+        return '<span class="' + escAttr(cssClass || 'pre-sum-missing') + '">' + esc(name) + '</span>';
+    }
+
+    /** Wartość do tooltipu: jedna linia (kolejne białe znaki → jedna spacja). */
+    function summaryOneLine(value) {
+        return String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
+    }
+
+    /**
+     * Linijka podsumowania zwiniętej karty formularza — ta sama
+     * reguła co `prx_card_summary()` w ../_shared/purchase-format.php.
+     *
+     * Każdy element `items` to:
+     *   { label: 'nazwa', value: 'ACME', html: '<strong>ACME</strong>' }
+     * - `label` — nazwa pola (pokazywana, gdy pole jest puste, i jako
+     *   prefiks w tooltipie),
+     * - `value` — wartość (pusta = pole puste),
+     * - `html` — opcjonalny gotowy fragment HTML zamiast escapowanej
+     *   wartości; wywołujący musi go wcześniej escapować.
+     *
+     * Zwraca parę [html, tooltip].
+     */
+    function cardSummary(items, sep, cssClass) {
+        const separator = sep === undefined ? ' · ' : sep;
+        const htmlParts = [];
+        const titleParts = [];
+        (items || []).forEach(function (item) {
+            const label = String(item.label == null ? '' : item.label);
+            const value = summaryOneLine(item.value);
+            if (value === '') {
+                htmlParts.push(summaryMissing(label, cssClass));
+                titleParts.push(label + ': —');
+                return;
+            }
+            htmlParts.push(item.html === undefined ? esc(value) : item.html);
+            titleParts.push(label + ': ' + value);
+        });
+        return [htmlParts.join(separator), titleParts.join(separator)];
+    }
+
     // ---------- HTML ----------
 
     /** Blok pustego stanu / błędu (klasy rx-* z receipts-ui.css). */
@@ -163,6 +211,9 @@
         plural: plural,
         pluralGen: pluralGen,
         triBool: triBool,
+        summaryMissing: summaryMissing,
+        summaryOneLine: summaryOneLine,
+        cardSummary: cardSummary,
         emptyHtml: emptyHtml,
         skeletonRows: skeletonRows,
         pagerBtn: pagerBtn,

@@ -1,42 +1,77 @@
 <?php
+/**
+ * Endpoint AJAX: aktualizacja osoby kontaktowej dostawcy.
+ *
+ * Używany przez modal „Powiązania" na stronie /admin/purchase/vendors/edit
+ * (vendor-edit-view.js → vendor-suppliers.js). Plik leży pod
+ * public_html/components/, więc reguła POST w .htaccess serwuje go
+ * wprost — patrz AGENTS.md „AJAX endpoints (component-side)".
+ *
+ * Kontrakt: {"success": true, "message": "…"} albo
+ * {"success": false, "error": "…"} (komunikat po polsku, bez treści
+ * błędów PDO).
+ */
 use Atte\DB\MsaDB;
 use Atte\Utils\Purchase\Master\VendorSupplierRepository;
 
 header('Content-Type: application/json; charset=utf-8');
+header('X-Content-Type-Options: nosniff');
 
-if(!isset($_SESSION['isAdmin']) || $_SESSION['isAdmin'] !== true) {
+// --- Auth gate ----------------------------------------------------------
+if (!isset($_SESSION['isAdmin']) || $_SESSION['isAdmin'] !== true) {
     http_response_code(403);
     echo json_encode(['success' => false, 'error' => 'Brak uprawnień']);
     exit();
 }
 
-if($_SERVER['REQUEST_METHOD'] !== 'POST') {
+// --- Method gate --------------------------------------------------------
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     http_response_code(405);
     echo json_encode(['success' => false, 'error' => 'Metoda nieobsługiwana']);
     exit();
 }
 
-$id       = (int)($_POST['id'] ?? 0);
-$name     = trim($_POST['name'] ?? '');
-$jobTitle = $_POST['job_title'] ?? null;
-$phone    = $_POST['phone'] ?? null;
-$email    = $_POST['email'] ?? null;
-$comment  = $_POST['comment'] ?? null;
+// --- Read & sanitise inputs --------------------------------------------
+$readString = static function (string $key): ?string {
+    if (!isset($_POST[$key]) || !is_scalar($_POST[$key])) {
+        return null;
+    }
+    $v = trim((string)$_POST[$key]);
+    return $v === '' ? null : $v;
+};
 
-foreach (['job_title' => &$jobTitle, 'phone' => &$phone, 'email' => &$email, 'comment' => &$comment] as $k => &$v) {
-    if($v !== null) { $v = trim($v); if($v === '') { $v = null; } }
-}
-unset($v);
+$id       = isset($_POST['id']) && is_scalar($_POST['id']) ? (int)$_POST['id'] : 0;
+$name     = $readString('name') ?? '';
+$jobTitle = $readString('job_title');
+$phone    = $readString('phone');
+$email    = $readString('email');
+$comment  = $readString('comment');
 
-if($id <= 0) {
+// --- Validation --------------------------------------------------------
+if ($id <= 0) {
     echo json_encode(['success' => false, 'error' => 'Nieprawidłowe ID osoby kontaktowej']);
-    exit;
+    exit();
+}
+if ($name === '') {
+    echo json_encode(['success' => false, 'error' => 'Imię i nazwisko jest wymagane']);
+    exit();
+}
+if ($email !== null && filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+    echo json_encode(['success' => false, 'error' => 'Nieprawidłowy adres e-mail']);
+    exit();
 }
 
 try {
     $MsaDB = MsaDB::getInstance();
     $repo  = new VendorSupplierRepository($MsaDB);
-    $repo->update($id, $name, $jobTitle, $phone, $email, $comment);
+    // `update()` zwraca false, gdy rekordu już nie ma — wtedy zapis
+    // nie może zgłosić sukcesu (BaseDB::update() zwraca true także
+    // przy 0 zmienionych wierszach).
+    $ok = $repo->update($id, $name, $jobTitle, $phone, $email, $comment);
+    if (!$ok) {
+        echo json_encode(['success' => false, 'error' => 'Nie znaleziono osoby kontaktowej #' . $id . '.']);
+        exit();
+    }
     echo json_encode(['success' => true, 'message' => 'Osoba kontaktowa zaktualizowana pomyślnie']);
 } catch (\InvalidArgumentException $e) {
     echo json_encode(['success' => false, 'error' => $e->getMessage()]);

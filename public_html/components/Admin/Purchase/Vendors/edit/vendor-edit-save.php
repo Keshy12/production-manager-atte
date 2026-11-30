@@ -18,18 +18,22 @@
  * navigate to the dedicated edit page for the freshly-created
  * vendor (mirrors the cart-view.js / producer-edit-save pattern).
  *
- * The DB error message is included in the response payload so a
- * developer can see exactly what the database is complaining about
- * without needing server-side log access. Generic catch-all
- * messages are kept in Polish.
+ * Bez JavaScriptu formularz wysyła się zwykłym POST-em (formularz ma
+ * `action`), a endpoint odpowiada przekierowaniem 303 z powrotem na
+ * kartę dostawcy — komunikat widać wtedy jako baner na stronie.
+ *
+ * Komunikaty dla użytkownika są po polsku i nigdy nie zawierają
+ * treści błędów PDO ani SQLSTATE — te trafiają wyłącznie do logu
+ * serwera (B05).
  */
 use Atte\DB\MsaDB;
 use Atte\Utils\Purchase\Master\VendorRepository;
 use Atte\Utils\Purchase\Master\EmailDraftRepository;
 
-header('Content-Type: application/json; charset=utf-8');
+require_once __DIR__ . '/../../_shared/purchase-format.php';
 
-$listingUrl = 'http://' . BASEURL . '/admin/purchase/vendors';
+header('Content-Type: application/json; charset=utf-8');
+header('X-Content-Type-Options: nosniff');
 
 // --- Auth gate ----------------------------------------------------------
 if (!isset($_SESSION['isAdmin']) || $_SESSION['isAdmin'] !== true) {
@@ -45,76 +49,98 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit();
 }
 
-// --- Read & sanitise inputs --------------------------------------------
-$id                 = (int)($_POST['id']                          ?? 0);
-$name               = trim((string)($_POST['name']                ?? ''));
-$address            = $_POST['address']                           ?? null;
-$additionalData     = $_POST['additional_data']                   ?? null;
-$leadTimeDays       = $_POST['lead_time_days']                    ?? null;
-$defaultCurrency    = $_POST['default_currency']                  ?? null;
-$comment            = $_POST['comment']                           ?? null;
-$preferredRfqDraft  = $_POST['preferred_email_draft_rfq_id']      ?? null;
-$preferredPoDraft   = $_POST['preferred_email_draft_po_id']       ?? null;
-$isActiveRaw        = $_POST['isActive']                          ?? null;
+/**
+ * Zwykły formularz (bez JS) dostaje odpowiedź HTTP 303 zamiast JSON —
+ * przeglądarka wraca na kartę dostawcy, gdzie wynik jest widać.
+ */
+$isAjax = isset($_SERVER['HTTP_X_REQUESTED_WITH'])
+    && strtolower((string)$_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest';
 
-// Trim + null-ify the optional string fields.
-foreach (['address' => &$address, 'additional_data' => &$additionalData, 'comment' => &$comment] as $k => &$v) {
-    if ($v !== null) {
-        $v = trim((string)$v);
-        if ($v === '') { $v = null; }
+$redirectBack = static function (string $id, string $message = '', bool $isError = false): void {
+    $target = prx_url('admin/purchase/vendors/edit');
+    $target .= '?id=' . rawurlencode($id);
+    $target .= $isError ? '&vr_error=' . rawurlencode($message) : '&vr_saved=1';
+    header('Location: ' . $target, true, 303);
+    exit();
+};
+
+/** Odpowiedź JSON albo przekierowanie 303 (formularz bez JS). */
+$respond = static function (array $payload, string $id, bool $isError = false): void {
+    global $isAjax, $redirectBack;
+    if (!$isAjax) {
+        $redirectBack($id, (string)($payload['error'] ?? ''), $isError);
     }
-}
-unset($v);
+    echo json_encode($payload);
+    exit();
+};
+
+// --- Read & sanitise inputs --------------------------------------------
+$id = isset($_POST['id']) && is_scalar($_POST['id']) ? (int)$_POST['id'] : 0;
+
+$readString = static function (string $key): ?string {
+    if (!isset($_POST[$key]) || !is_scalar($_POST[$key])) {
+        return null;
+    }
+    $v = trim((string)$_POST[$key]);
+    return $v === '' ? null : $v;
+};
+
+$name           = $readString('name') ?? '';
+$address        = $readString('address');
+$additionalData = $readString('additional_data');
+$comment        = $readString('comment');
+$leadTimeDays   = $_POST['lead_time_days'] ?? null;
+$defaultCurrency = $_POST['default_currency'] ?? null;
+$preferredRfqDraft = $_POST['preferred_email_draft_rfq_id'] ?? null;
+$preferredPoDraft  = $_POST['preferred_email_draft_po_id']  ?? null;
+
+// Radio „Status" wysyła '0' albo '1' — zawsze jako tekst. Porównanie
+// ze ścisłą równością z 0 nigdy nie mogło się wykonać (ta sama pułapka
+// co B50 po stronie producentów).
+$isActiveRaw = $_POST['isActive'] ?? '1';
+$isActive = !is_scalar($isActiveRaw) || (string)$isActiveRaw !== '0';
 
 // shop_url: optional; scheme-less input gets https://, only http/https allowed.
 try {
     $shopUrl = VendorRepository::normalizeShopUrl($_POST['shop_url'] ?? null);
 } catch (\InvalidArgumentException $e) {
-    echo json_encode(['success' => false, 'error' => $e->getMessage()]);
-    exit();
+    $respond(['success' => false, 'error' => $e->getMessage()], (string)$id, true);
 }
 
 // lead_time_days: optional, must be a non-negative integer when present.
 if ($leadTimeDays !== null && $leadTimeDays !== '') {
-    if (!is_numeric($leadTimeDays) || (int)$leadTimeDays < 0) {
-        echo json_encode(['success' => false, 'error' => 'Lead time musi być nieujemną liczbą.']);
-        exit();
+    if (!is_scalar($leadTimeDays) || !is_numeric($leadTimeDays) || (int)$leadTimeDays < 0) {
+        $respond(['success' => false, 'error' => 'Czas dostawy musi być nieujemną liczbą.'], (string)$id, true);
     }
     $leadTimeDays = (int)$leadTimeDays;
 } else {
     $leadTimeDays = null;
 }
 
-// default_currency: required by the schema (NOT NULL) but the column
-// has a DB-side DEFAULT 'PLN' so we accept empty input and let the
-// repository normalise it. Trim + cap at 8 chars (column width) and
-// fall back to 'PLN' so the value is always safe to insert.
-if ($defaultCurrency === null) {
-    $defaultCurrency = '';
-}
-$defaultCurrency = trim((string)$defaultCurrency);
+// default_currency: wymagane przez schemat (NOT NULL), ale kolumna ma
+// po stronie bazy DEFAULT 'PLN' — przyjmujemy pustą wartość i pozwalamy
+// repozytorium znormalizować. Trim + limit 8 znaków (szerokość kolumny)
+// i fallback 'PLN', żeby wartość zawsze nadawała się do zapisu.
+$defaultCurrency = $defaultCurrency === null || !is_scalar($defaultCurrency)
+    ? ''
+    : trim((string)$defaultCurrency);
 if ($defaultCurrency === '') {
     $defaultCurrency = 'PLN';
 }
 if (mb_strlen($defaultCurrency) > 8) {
-    echo json_encode(['success' => false, 'error' => 'Waluta może mieć maksymalnie 8 znaków.']);
-    exit();
+    $respond(['success' => false, 'error' => 'Waluta może mieć maksymalnie 8 znaków.'], (string)$id, true);
 }
 $defaultCurrency = strtoupper($defaultCurrency);
 
-// Preferred email drafts (RFQ + PO) — FK pointers into the global
-// `email_draft` catalogue. The `<select>` pickers on the form submit
-// either a positive id (a real draft) or '' (no preference). Treat
-// '' / null / 0 as NULL so the repository can short-circuit to the
-// wizard's system default. We do NOT validate that the id actually
-// exists — the FK constraint on `list__vendor` will reject a stale
-// or tampered value with a DB error that the catch block surfaces
-// verbatim (same trust-the-DB stance as the rest of the handler).
+// Preferowane szablony e-mail (RFQ + PO) — wskaźniki FK do globalnego
+// katalogu `email_draft`. Picker wysyła id szablonu albo '' (brak
+// preferencji). '' / null / 0 → NULL, żeby repozytorium mogło
+// zastosować domyślny systemowy szablon kreatora wysyłki.
 foreach ([
     'preferred_email_draft_rfq_id' => &$preferredRfqDraft,
     'preferred_email_draft_po_id'  => &$preferredPoDraft,
 ] as $fieldKey => &$fk) {
-    if ($fk === null || $fk === '' || (int)$fk <= 0) {
+    if ($fk === null || !is_scalar($fk) || (int)$fk <= 0) {
         $fk = null;
     } else {
         $fk = (int)$fk;
@@ -124,13 +150,8 @@ unset($fk);
 
 // --- Validation --------------------------------------------------------
 if ($name === '') {
-    echo json_encode(['success' => false, 'error' => 'Nazwa dostawcy jest wymagana.']);
-    exit();
+    $respond(['success' => false, 'error' => 'Nazwa dostawcy jest wymagana.'], (string)$id, true);
 }
-
-// isActive: radio can submit '0' or '1'. Treat anything else as 1
-// (active) since the form always renders with one radio checked.
-$isActive = ($isActiveRaw === '0' || $isActiveRaw === 0) ? false : true;
 
 // --- Persist ------------------------------------------------------------
 try {
@@ -145,9 +166,9 @@ try {
     // dostawcę, a licznik „N dostawców" na liście szablonów nie liczy
     // go jako własnego wyboru. Identyczna reguła żyje w kreatorze
     // wysyłki (documents-send.js → initSelectedDraftFromDoc).
-    $edRepo        = new EmailDraftRepository($MsaDB);
-    $vrCatalogue   = $edRepo->getActiveIdNameList();
-    $vrDefaultIds  = $edRepo->getDefaultDraftIds();
+    $edRepo       = new EmailDraftRepository($MsaDB);
+    $vrCatalogue  = $edRepo->getActiveIdNameList();
+    $vrDefaultIds = $edRepo->getDefaultDraftIds();
 
     if ($preferredRfqDraft !== null) {
         $vrState = EmailDraftRepository::resolvePickerState('rfq', 0, $vrCatalogue, $vrDefaultIds);
@@ -163,46 +184,84 @@ try {
     }
 
     if ($id <= 0) {
-        // CREATE — name uniqueness isn't a hard constraint at the
-        // schema level (per docs/procurement/PLAN.md the schema was
-        // never given a UNIQUE index on `name`); we accept duplicates
-        // silently. Operators can deduplicate via the listing.
-        $newId = $repo->create($name, $address, $additionalData, $leadTimeDays, $comment, $defaultCurrency, $preferredRfqDraft, $preferredPoDraft, $shopUrl);
+        // CREATE — nazwa nie ma UNIQUE w schemacie, więc duplikaty
+        // przyjmujemy (operator deduplikuje na liście). Status idzie
+        // RAZEM z nazwą — flaga z formularza nie może być zignorowana
+        // (B10).
+        $newId = $repo->create(
+            $name,
+            $address,
+            $additionalData,
+            $leadTimeDays,
+            $comment,
+            $defaultCurrency,
+            $preferredRfqDraft,
+            $preferredPoDraft,
+            $shopUrl,
+            $isActive
+        );
+        if (!$isAjax) {
+            $redirectBack((string)$newId);
+        }
         echo json_encode([
             'success'  => true,
             'message'  => 'Dostawca dodany pomyślnie.',
             'new_id'   => $newId,
-            'edit_url' => $listingUrl . '/edit?id=' . $newId,
+            'edit_url' => prx_url('admin/purchase/vendors/edit') . '?id=' . $newId,
         ]);
         exit();
     }
 
-    // UPDATE — update name + address + additionalData + leadTimeDays
-    // + comment + default_currency + preferred draft FKs, then flip
-    // isActive via toggleActive so we don't need to extend the
-    // repo's update() signature for that flag.
-    $ok = $repo->update($id, $name, $address, $additionalData, $leadTimeDays, $comment, $defaultCurrency, $preferredRfqDraft, $preferredPoDraft, $shopUrl);
-    $repo->toggleActive($id, $isActive);
+    // UPDATE — wszystkie pola (także `isActive`) w JEDNYM UPDATE'ie,
+    // więc nie ma okna, w którym status zostaje nieaktualny (B67).
+    $ok = $repo->update(
+        $id,
+        $name,
+        $address,
+        $additionalData,
+        $leadTimeDays,
+        $comment,
+        $defaultCurrency,
+        $preferredRfqDraft,
+        $preferredPoDraft,
+        $shopUrl,
+        $isActive
+    );
 
-    if (!$ok && $repo->getById($id) === null) {
-        echo json_encode(['success' => false, 'error' => 'Nie znaleziono dostawcy #' . $id . '.']);
-        exit();
+    if (!$ok) {
+        $respond(
+            ['success' => false, 'error' => 'Nie znaleziono dostawcy #' . $id . '.'],
+            (string)$id,
+            true
+        );
     }
 
+    if (!$isAjax) {
+        $redirectBack((string)$id);
+    }
     echo json_encode([
         'success' => true,
         'message' => 'Zapisano zmiany.',
     ]);
+    exit();
 } catch (\InvalidArgumentException $e) {
-    echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+    // Walidacja po stronie repozytorium (pusta nazwa, nieznana waluta) —
+    // komunikat jest po polsku i bez szczegółów SQL.
+    $respond(['success' => false, 'error' => $e->getMessage()], (string)$id, true);
 } catch (\PDOException $e) {
-    echo json_encode([
-        'success' => false,
-        'error'   => 'Błąd bazy danych: ' . $e->getMessage() . ' (SQLSTATE ' . $e->getCode() . ')',
-    ]);
+    // Surowy komunikat PDO i SQLSTATE zostają w logu serwera — do
+    // przeglądarki nie trafiają (B05).
+    error_log('vendor-edit-save PDO error: ' . $e->getMessage() . ' SQLSTATE=' . $e->getCode());
+    $respond(
+        ['success' => false, 'error' => 'Błąd zapisu w bazie danych. Spróbuj ponownie.'],
+        (string)$id,
+        true
+    );
 } catch (\Throwable $e) {
-    echo json_encode([
-        'success' => false,
-        'error'   => 'Wystąpił nieoczekiwany błąd: ' . $e->getMessage(),
-    ]);
+    error_log('vendor-edit-save error: ' . $e->getMessage());
+    $respond(
+        ['success' => false, 'error' => 'Wystąpił nieoczekiwany błąd. Spróbuj ponownie.'],
+        (string)$id,
+        true
+    );
 }
