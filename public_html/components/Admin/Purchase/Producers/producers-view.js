@@ -15,9 +15,8 @@
  *
  * Filter state:
  *   - two "dimensions" live in `filterState` (status, hasArticles) and are
- *     shown by BOTH the stat tiles and the toolbar segmented buttons —
- *     syncFilterUi() paints both from that one object, so they can never
- *     disagree;
+ *     painted from that one object by syncFilterUi(), so the controls can
+ *     never disagree;
  *   - search lives in its input.
  *   Defaults (isDefault): status = active, hasArticles = all, no search.
  *
@@ -32,7 +31,8 @@
  *     data-status-flag buttons, painted from the same filterState.
  *   - Second group ("Bez artykułów"): the single switch
  *     (data-dim / data-value). Clicking it while lit resets only that
- *     dimension to its default.
+ *     dimension to its default. It is the ONLY control of the
+ *     "Artykuły" dimension — the toolbar has no articles segment.
  *
  * Tile counts come from `stats` in the producer-list.php response: each is
  * the count under the CURRENT filters with only that tile's dimension
@@ -152,13 +152,11 @@
             this.setDimension('status', this.statusFromFlags(flags));
         },
 
-        // Paint every control that mirrors the filters: toolbar segments,
-        // stat tiles, status switches and the "Wyczyść filtry" link.
+        // Paint every control that mirrors the filters: stat tiles, status
+        // switches and the "Wyczyść filtry" link. Wymiar "Artykuły" ma
+        // tylko jeden przełącznik — kafelek "Bez artykułów" — więc nie
+        // ma już nic do malowania w pasku filtrów.
         syncFilterUi: function (f) {
-            $('.prx-toolbar .rx-seg [data-dim]').each(function () {
-                const on = f[$(this).attr('data-dim')] === $(this).attr('data-value');
-                $(this).toggleClass('is-active', on).attr('aria-pressed', on ? 'true' : 'false');
-            });
             $('#prStats .rx-stat[data-dim]').each(function () {
                 const on = f[$(this).attr('data-dim')] === $(this).attr('data-value');
                 $(this).toggleClass('is-active', on).attr('aria-pressed', on ? 'true' : 'false');
@@ -495,15 +493,11 @@
 
             // Second-group tile ("Bez artykułów"): set its dimension; a second
             // click on the lit tile puts just that dimension back to its default.
+            // To jedyny przełącznik tego wymiaru — w pasku filtrów go nie ma.
             $('#prStats').on('click', '.rx-stat[data-dim]', function () {
                 const dim = $(this).attr('data-dim');
                 const value = $(this).attr('data-value');
                 ProducersPage.setDimension(dim, ProducersPage.filterState[dim] === value ? ProducersPage.DEFAULTS[dim] : value);
-            });
-
-            // Toolbar segments: plain set.
-            $('.prx-toolbar').on('click', '.rx-seg [data-dim]', function () {
-                ProducersPage.setDimension($(this).attr('data-dim'), $(this).attr('data-value'));
             });
 
             // Search: short delay so we don't query on every keystroke; Enter

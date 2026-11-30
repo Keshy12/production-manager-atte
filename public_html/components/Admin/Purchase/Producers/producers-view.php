@@ -20,6 +20,9 @@
  *
  * Filtry domyślne: tylko aktywni producenci, reszta wyłączona.
  *
+ * Wymiar „Artykuły u dostawców" ma tylko jeden przełącznik — kafelek
+ * „Bez artykułów". W pasku filtrów nie ma segmentu artykułów.
+ *
  * Adresy (dodawanie, edycja) buduje serwer — patrz prx_url() w
  * ../../_shared/purchase-format.php — i przekazuje je do JS jako
  * atrybuty data-* (bez globalnego `window.PR_ADD_URL`).
@@ -133,16 +136,11 @@ $prGapsGroupHint  = 'niewykorzystani producenci';
             </div>
         </div>
 
-        <div class="prx-group">
-            <span class="prx-group-label" aria-hidden="true">Artykuły</span>
-            <div class="rx-seg" role="group" aria-label="Artykuły u dostawców" id="prSegArticles">
-                <button type="button" data-dim="hasArticles" data-value="all" class="is-active" aria-pressed="true">Wszystkie</button>
-                <button type="button" data-dim="hasArticles" data-value="used" aria-pressed="false"
-                        title="Producent przypisany do co najmniej jednego artykułu u dostawcy">Używane</button>
-                <button type="button" data-dim="hasArticles" data-value="unused" aria-pressed="false"
-                        title="Brak przypisań — przydatne do porządków w katalogu">Nieużywane</button>
-            </div>
-        </div>
+        <!-- Wymiar „Artykuły u dostawców" (hasArticles) ma tylko jeden
+             przełącznik — kafelek „Bez artykułów" w grupie kafelków.
+             W pasku filtrów go nie ma: kliknięcie kafelka włącza
+             filtrowanie tylko producentów bez artykułów, a kolejne
+             kliknięcie wraca do pełnej listy. -->
 
         <div class="prx-toolbar-end">
             <button type="button" id="prRefresh" class="btn btn-sm rx-btn-quiet" title="Wczytaj listę ponownie">
