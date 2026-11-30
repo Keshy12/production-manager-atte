@@ -328,18 +328,25 @@ Vendor / producer / RFQ / PO / receipt domain — added in v1.6 (`feature/compon
 **File:** `src/classes/Utils/Purchase/Master/class-vendor.php` — represents a supplier we buy components from.
 
 - Constructor: `__construct(array $row)` — hydrates from a `list__vendor` row.
-- Public typed properties: `id`, `name`, `address`, `additionalData`, `leadTimeDays`, `isActive`, `comment`, `createdAt`, `updatedAt`, `supplierCount`, `vendorPartCount` (last two populated by the vendor-list join in `VendorRepository::getAll()`).
+- Public typed properties: `id`, `name`, `address`, `additionalData`, `shopUrl`, `leadTimeDays`, `defaultCurrency`, `defaultCurrencyCode`, `isActive`, `comment`, `preferredEmailDraftRfqId`, `preferredEmailDraftPoId`, `createdAt`, `updatedAt`, `supplierCount`, `vendorPartCount` (last two populated by `VendorRepository::search()`).
 - No methods — pure data; the repository handles lookups.
 
 #### VendorRepository
 **File:** `src/classes/Utils/Purchase/Master/class-vendorrepository.php` — CRUD over `list__vendor`.
 
 - `getById(int $id): ?Vendor` — single-row lookup.
-- `getAll(bool $onlyActive = false, bool $withCounts = true): array` — left-joins `list__vendor_supplier` and `list__vendor_part` for `COUNT(*)` per vendor (single query, no N+1); `withCounts=false` skips the join for callers that don't need it.
-- `create(...)` / `update(...)` / `toggleActive(int $id, bool $isActive): bool` — standard CRUD with validation (`name` non-empty, `leadTimeDays` ≥ 0, etc.) that throws `\InvalidArgumentException` on bad input.
-- `countSuppliers(int $vendorId): int` / `countVendorParts(int $vendorId): int` — exposed for callers that want the count without the full list.
+- `create(string $name, ?string $address, ?string $additionalData, ?int $leadTimeDays, ?string $comment, string $defaultCurrencyCode = 'PLN', ?int $preferredEmailDraftRfqId = null, ?int $preferredEmailDraftPoId = null, ?string $shopUrl = null, bool $isActive = true): int` — inserts a vendor; `isActive` goes to the database (it used to be hard-coded to 1 — B10).
+- `update(int $id, ..., bool $isActive = true): bool` — writes **every** column in one UPDATE (status included, so there is no window where `isActive` is stale) and returns `false` when the row does not exist (`BaseDB::update()` returns `true` even on 0 matched rows — B13).
+- `search(array $filters, int $page = 1, int $itemsPerPage = 25): array` — filtered + paginated list; returns `{rows, total, page, itemsPerPage}` and hydrates `supplierCount` / `vendorPartCount` per row. Filter keys: `status`, `search`, `hasArticles`, `hasSuppliers`, `dateFrom`, `dateTo`.
+- `count(array $filters): int` — same filter map, row count only (stat tiles).
+- `countVendorParts(int $vendorId): int` — count without the full list.
+- `getActiveEmailDrafts(): array` — `{id, name}` list for the vendor card's template pickers.
+- `resolvePreferredDraft(int $vendorId, string $docType): ?array` — `{subject, body}` of the vendor's preferred template for a document type, or `null`.
+- `updateShopUrl(int $id, ?string $shopUrl): bool` — inline shop-URL edit from the cart.
+- `normalizeShopUrl(?string $raw): ?string` (static) — scheme-less input gets `https://`, only http/https, max 500 chars; throws `\InvalidArgumentException` (Polish message) otherwise.
+- Validation throws `\InvalidArgumentException` with a Polish message (empty name, unknown/inactive currency).
 
-**Used by:** `Vendors` admin view (`Admin/Purchase/Vendors/vendors-view.php`); `PurchaseActionHandler::createDocument()` (resolves vendor_id for the new RFQ/PO); `VendorSupplierRepository` (FK target); `VendorPartRepository` (FK target).
+**Used by:** the `Vendors` admin pages (`Admin/Purchase/Vendors/`); `Admin/Purchase/Documents/documents-respond.php`; `purchases/cart/vendor-shop-url.php`; `purchases/documents/documents-send-ajax-load.php` (preferred template); `VendorSupplierRepository` and `VendorPartRepository` (FK target).
 
 #### VendorSupplier
 **File:** `src/classes/Utils/Purchase/Master/class-vendorsupplier.php` — vendor contact person (1-to-many → `list__vendor`).
@@ -351,10 +358,12 @@ Vendor / producer / RFQ / PO / receipt domain — added in v1.6 (`feature/compon
 #### VendorSupplierRepository
 **File:** `src/classes/Utils/Purchase/Master/class-vendorsupplierrepository.php` — CRUD over `list__vendor_supplier`.
 
-- `getById`, `getByVendor(int $vendorId, bool $onlyActive = false): array` — main lookup for the vendor-detail page.
-- `create(...)` / `update(...)` / `toggleActive(...)` — standard.
+- `getById(int $id): ?VendorSupplier`, `getByVendor(int $vendorId, bool $onlyActive = false): array` — the contact persons of one vendor (active and inactive).
+- `create(int $vendorId, string $name, ?string $jobTitle, ?string $phone, ?string $email, ?string $comment, bool $isActive = true): int` — the status flag goes to the database.
+- `update(int $id, string $name, ?string $jobTitle, ?string $phone, ?string $email, ?string $comment): bool` — returns `false` when the row does not exist.
+- `toggleActive(int $id, bool $isActive): bool` — status only.
 
-**Used by:** `Vendors` admin view (vendor-detail tab).
+**Used by:** the vendor card's relations modal (`Admin/Purchase/Vendors/edit/vendor-edit-view.php`); `purchases/documents/vendor-supplier-create-ajax.php`; `purchases/documents/vendor-supplier-update-ajax.php`.
 
 #### Producer
 **File:** `src/classes/Utils/Purchase/Master/class-producer.php` — component manufacturer.

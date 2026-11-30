@@ -171,12 +171,16 @@
 **Purpose:** Manage vendors (dostawcy), their contact persons, producers (producenci), and the per-(vendor × producer × part) catalog row. This is Phase 1 of the procurement module — RFQ/PO/receipt flows come in later phases (see `docs/procurement/PLAN.md`).
 
 **Key files (Vendors):**
-- `Vendors/vendors-view.php` — Vendor list, add form, and detail modal (showing linked suppliers + VendorParts)
-- `Vendors/modals.php` — edit/delete/detail modals
-- `Vendors/vendor-{add,update,toggle-active,get,detail}.php` — AJAX endpoints
-- `Vendors/supplier-{add,update,toggle-active}.php` — AJAX for inline supplier management in the detail modal
-- `Vendors/vendor-part-{add,toggle-active}.php` — AJAX for inline VendorPart management in the detail modal
-- `Vendors/table-row-template.php`, `Vendors/vendors-view.js`
+- `Vendors/vendors-view.php` — list page markup: header, stat tiles (filter shortcuts), toolbar, results line, table shell. The URLs it needs (add/edit) are rendered server-side and passed to the JS as `data-add-url` / `data-edit-url`
+- `Vendors/vendors-view.js` — list logic (filters, tiles, pagination, rows); one namespace object `window.VendorsPage`
+- `Vendors/vendor-list.php` — `POST` endpoint behind the list; returns `{success, rows, total, page, itemsPerPage, stats}`
+- `Vendors/vendors-ui.css` — list styles on top of `purchases/receipts/receipts-ui.css`
+- `Vendors/edit/vendor-edit-view.php` — dual-mode dedicated edit/create page (rendered on `GET /admin/purchase/vendors/edit`; `?id=N` for EDIT, absent/zero for CREATE). The four form cards and the relations modal live in `Vendors/edit/partials/`
+- `Vendors/edit/vendor-edit-save.php` — `POST` endpoint that backs the edit page (create + update, every column in one statement). Returns JSON for AJAX; without JavaScript it answers 303 and redirects back to the edit page
+- `Vendors/edit/vendor-parts-modal-list.php` — `POST` endpoint for the read-only vendor-parts list inside the relations modal (filtered, paginated)
+- `Vendors/edit/vendor-{edit-view,form,suppliers,parts-list,modal}.js` — the edit page is split into a bootstrap (`window.VendorsEdit`) and four modules: form + collapsed cards + pickers, contact persons, vendor parts in the modal, modal behaviour
+- `Vendors/edit/vendor-edit-ui.css` — edit styles (collapsible card system, `vxe-` prefix)
+- `Vendors/supplier-{list,add,update,toggle-active}.php` — contact persons: the list is loaded over AJAX and refreshed **in place** after a change, so the vendor form does not lose unsaved edits
 
 **Key files (Producers):**
 - `Producers/producers-view.php` — list page markup: header, stat tiles (filter shortcuts), toolbar, results line, table shell. The URLs it needs (add/edit) are rendered server-side and passed to the JS as `data-add-url` / `data-edit-url`
@@ -189,8 +193,10 @@
 - `Producers/edit/producer-edit-ui.css` — edit styles (collapsible card system, `pre-` prefix)
 
 **Shared helpers (all Admin/Purchase pages):**
-- `_shared/purchase-helpers.js` — one copy of `esc` / `escAttr` / `fmtQty` / `fmtMoney` / `plural` / `triBool` / the skeleton-row builder / the pager buttons, exposed as `window.PurchaseUI`
-- `_shared/purchase-format.php` — one copy of the PHP-side helpers: `prx_url()`, `prx_esc()`, `prx_fmt_qty()`, `prx_count_label()`, `prx_render_packs()`, `prx_summary_missing()`, `prx_summary_one_line()`
+- `_shared/purchase-helpers.js` — one copy of `esc` / `escAttr` / `fmtQty` / `fmtMoney` / `plural` / `triBool` / the skeleton-row builder / the pager buttons / the card-summary builder, exposed as `window.PurchaseUI`
+- `_shared/purchase-format.php` — one copy of the PHP-side helpers: `prx_url()`, `prx_esc()`, `prx_esc_text()`, `prx_fmt_qty()`, `prx_count_label()`, `prx_render_packs()`, `prx_summary_missing()`, `prx_summary_one_line()`, `prx_card_summary()`
+
+`prx_card_summary()` and `PurchaseUI.cardSummary()` build the collapsed-card summary line from the same item list, so the PHP render and the JS refresh cannot drift apart.
 
 **Key files (VendorParts):**
 - `VendorParts/vendor-parts-view.php` — list with 4 searchable FK dropdowns (vendor/producer/part/unit); renders rows from `vendor-parts-view.js`
@@ -202,8 +208,8 @@
 - `VendorParts/table-row-template.php`, `VendorParts/vendor-parts-view.js`
 
 **Key Utils classes (foundation, `Atte\Utils\Purchase\Master`):**
-- `Vendor` + `VendorRepository` — CRUD + `countVendorParts`, `countSuppliers`
-- `VendorSupplier` + `VendorSupplierRepository` — contact persons per vendor
+- `Vendor` + `VendorRepository` — CRUD + `search()` / `count()` (filter map) + `countVendorParts`; `create()` and `update()` honour `isActive`, and `update()` writes every column in one statement and returns `false` for a missing row
+- `VendorSupplier` + `VendorSupplierRepository` — contact persons per vendor; `create()` honours `isActive`, `update()` returns `false` for a missing row
 - `Producer` + `ProducerRepository` — manufacturer catalogue; `ProducerRepository::create()` honours `isActive` and rejects a duplicate name, `update()` writes name + comment + status in one statement and returns `false` for a missing row
 - `VendorPart` + `VendorPartRepository` — joined queries against `list__vendor`, `list__producer`, `list__parts`, `part__unit`; `existsForVendorAndPartNo()` for uniqueness
 
@@ -223,10 +229,15 @@
 
 **Notable behaviors:**
 - Soft-delete via `is_active` flag — never hard-delete referenced rows
-- Vendor detail modal pre-computes supplier + VendorPart counts to avoid N+1
+- The vendor card pre-computes the contact-person + VendorPart counts to avoid N+1; the contact-person list is refreshed in place after a change (no full reload, so the vendor form keeps unsaved edits)
 - `vendor_part_no` uniqueness check excludes the row being edited (so editing doesn't false-positive against itself)
 - VendorJM is auto-created in `part__unit` on first sight (auto-create flow lives in the import script, not the UI yet — that's P2)
 - `Admin/` directory is capitalized; case-sensitive on Linux
+
+**Verification harness (P4):**
+- `tests/p4-smoke.php` — CLI: endpoint gates, repository behaviour, JSON contracts, server-side render of the list and the vendor card (every DB write ends in `ROLLBACK`)
+- `tests/p4-render.php` — renders both views for the jsdom harness
+- `tests/jsdom/p4-list.js`, `tests/jsdom/p4-edit.js` — jsdom + real jQuery + the real page scripts with a stubbed `$.ajax`: every button is clicked and the request it produces is asserted. See `tests/jsdom/README.md` for the (uncommitted) `jsdom` + jQuery setup.
 
 #### Admin/Purchase/Rfqs/ — Procurement Module — RFQ Lifecycle (P2) (17 files)
 
