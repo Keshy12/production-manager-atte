@@ -1,8 +1,6 @@
 <?php
 namespace Atte\Utils\Purchase\Master;
 
-use Atte\DB\MsaDB;
-
 class Producer {
         public int $id;
     public string $name;
@@ -10,8 +8,8 @@ class Producer {
     public ?string $comment;
     // Hydrated by ProducerRepository::search() so the listing can show
     // "Liczba artykułów" without a second round-trip. Not set by the
-    // other read paths (getById/getAll/getByName) — callers needing
-    // this value should call countVendorParts() explicitly.
+    // other read paths (getById) — callers needing this value should
+    // ask the repository for it explicitly.
     public int $vendorPartCount = 0;
 
     public function __construct(array $row){

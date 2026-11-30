@@ -21,80 +21,83 @@ class ProducerRepository {
         return $row === false ? null : new Producer($row);
     }
 
-    public function getAll(bool $onlyActive = false): array {
+    /**
+     * Czy istnieje już producent o tej nazwie.
+     *
+     * `list__producer` nie ma unikalnego indeksu na `name`, więc
+     * duplikaty trzeba sprawdzać w kodzie. Porównanie jest
+     * case-insensitive (jak w pozostałych listach modułu).
+     *
+     * @param int|null $excludeId producent, którego pomijamy (UPDATE)
+     */
+    private function nameExists(string $name, ?int $excludeId = null): bool {
         $MsaDB = $this->MsaDB;
-        $where = $onlyActive ? "WHERE isActive = 1" : "";
-        $sql = "SELECT id, name, isActive, comment
-                FROM `list__producer`
-                {$where}
-                ORDER BY name ASC";
-        $stmt = $MsaDB->db->prepare($sql);
-        $stmt->execute();
-        $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
-        $result = [];
-        foreach ($rows as $row) {
-            $result[] = new Producer($row);
+        $sql = "SELECT id FROM `list__producer` WHERE LOWER(`name`) = LOWER(?)";
+        $params = [$name];
+        if ($excludeId !== null) {
+            $sql .= " AND id <> ?";
+            $params[] = $excludeId;
         }
-        return $result;
-    }
-
-    public function getByName(string $name): ?Producer {
-        $MsaDB = $this->MsaDB;
-        $sql = "SELECT id, name, isActive, comment
-                FROM `list__producer`
-                WHERE name = ?";
+        $sql .= " LIMIT 1";
         $stmt = $MsaDB->db->prepare($sql);
-        $stmt->execute([$name]);
-        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
-        return $row === false ? null : new Producer($row);
+        $stmt->execute($params);
+        return $stmt->fetchColumn() !== false;
     }
 
-    public function create(string $name, ?string $comment = null): int {
+    /**
+     * Nowy producent.
+     *
+     * `isActive` trafia do bazy — flaga statusu z formularza nie może
+     * być ignorowana (B11: repo hard-code'owało 1).
+     *
+     * @throws \InvalidArgumentException pusta nazwa albo duplikat nazwy
+     */
+    public function create(string $name, ?string $comment = null, bool $isActive = true): int {
         $MsaDB = $this->MsaDB;
         $name = trim($name);
         if ($name === '') {
-            throw new \InvalidArgumentException("Producer name cannot be empty.");
+            throw new \InvalidArgumentException("Nazwa producenta jest wymagana.");
+        }
+        if ($this->nameExists($name)) {
+            throw new \InvalidArgumentException("Producent o tej nazwie już istnieje.");
         }
         return $MsaDB->insert(
             'list__producer',
             ['name', 'isActive', 'comment'],
-            [$name, 1, $comment]
+            [$name, $isActive ? 1 : 0, $comment]
         );
     }
 
-    public function update(int $id, string $name, ?string $comment): bool {
+    /**
+     * Zapis producenta (nazwa + komentarz + status) jednym UPDATE'em.
+     *
+     * Zwraca false, gdy producent o podanym id nie istnieje — dzięki
+     * temu endpoint nie zgłasza sukcesu po zapisie usuniętego rekordu
+     * (B51: `BaseDB::update()` zwraca `true` także przy 0 zmienionych
+     * wierszach, więc sama liczba wierszy nie wystarcza).
+     *
+     * @throws \InvalidArgumentException pusta nazwa albo duplikat nazwy
+     */
+    public function update(int $id, string $name, ?string $comment, bool $isActive): bool {
         $MsaDB = $this->MsaDB;
         $name = trim($name);
         if ($name === '') {
-            throw new \InvalidArgumentException("Producer name cannot be empty.");
+            throw new \InvalidArgumentException("Nazwa producenta jest wymagana.");
         }
-        return $MsaDB->update(
-            'list__producer',
-            [
-                'name' => $name,
-                'comment' => $comment,
-            ],
-            'id',
-            $id
+        // Rekord musi istnieć — inaczej zapis zgłaszałby sukces.
+        if ($this->getById($id) === null) {
+            return false;
+        }
+        if ($this->nameExists($name, $id)) {
+            throw new \InvalidArgumentException("Producent o tej nazwie już istnieje.");
+        }
+        $stmt = $MsaDB->db->prepare(
+            "UPDATE `list__producer`
+             SET `name` = ?, `comment` = ?, `isActive` = ?
+             WHERE `id` = ?"
         );
-    }
-
-    public function toggleActive(int $id, bool $isActive): bool {
-        $MsaDB = $this->MsaDB;
-        return $MsaDB->update(
-            'list__producer',
-            ['isActive' => $isActive ? 1 : 0],
-            'id',
-            $id
-        );
-    }
-
-    public function countVendorParts(int $producerId): int {
-        $MsaDB = $this->MsaDB;
-        $stmt = $MsaDB->db->prepare("SELECT COUNT(*) AS c FROM `list__vendor_part` WHERE producer_id = ?");
-        $stmt->execute([$producerId]);
-        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
-        return (int)($row['c'] ?? 0);
+        $stmt->execute([$name, $comment, $isActive ? 1 : 0, $id]);
+        return true;
     }
 
     /**

@@ -11,24 +11,26 @@
  * (component-side)".
  *
  * One endpoint handles both create and update:
- *   - `id` absent or <= 0 → CREATE (returns the new id in `new_id`)
+ *   - `id` absent or <= 0 → CREATE (returns the new id in `new_id`
+ *     and the `edit_url` of the fresh card)
  *   - `id` > 0            → UPDATE
  *
- * On a successful CREATE the client receives `edit_url` so it can
- * navigate to the dedicated edit page for the freshly-created
- * producer (mirrors the cart-view.js "open in new tab" pattern).
+ * Without JavaScript the form posts here directly (the form carries an
+ * `action`), so a plain browser submit must not return a JSON blob —
+ * in that case the endpoint redirects back to the edit page (303) and
+ * the result is shown as a server-rendered banner.
  *
- * The DB error message is included in the response payload so a
- * developer can see exactly what the database is complaining about
- * (without having to read error_log). Generic catch-all messages
- * are kept in Polish.
+ * Komunikaty dla użytkownika są po polsku i nigdy nie zawierają
+ * treści błędów PDO ani SQLSTATE — te trafiają wyłącznie do logu
+ * serwera (B06).
  */
 use Atte\DB\MsaDB;
 use Atte\Utils\Purchase\Master\ProducerRepository;
 
-header('Content-Type: application/json; charset=utf-8');
+require_once __DIR__ . '/../../_shared/purchase-format.php';
 
-$listingUrl = 'http://' . BASEURL . '/admin/purchase/producers';
+header('Content-Type: application/json; charset=utf-8');
+header('X-Content-Type-Options: nosniff');
 
 // --- Auth gate ----------------------------------------------------------
 if (!isset($_SESSION['isAdmin']) || $_SESSION['isAdmin'] !== true) {
@@ -44,25 +46,49 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit();
 }
 
+/**
+ * Zwykły formularz (bez JS) dostaje odpowiedź HTTP 303 zamiast JSON —
+ * przeglądarka wraca na kartę producenta, gdzie wynik jest widać.
+ */
+$isAjax = isset($_SERVER['HTTP_X_REQUESTED_WITH'])
+    && strtolower((string)$_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest';
+
+$redirectBack = static function (string $id, string $message = '', bool $isError = false): void {
+    $target = prx_url('admin/purchase/producers/edit');
+    $target .= '?id=' . rawurlencode($id);
+    $target .= $isError ? '&pr_error=' . rawurlencode($message) : '&pr_saved=1';
+    header('Location: ' . $target, true, 303);
+    exit();
+};
+
 // --- Read & sanitise inputs --------------------------------------------
-$id         = (int)($_POST['id']      ?? 0);
-$name       = trim((string)($_POST['name']    ?? ''));
-$comment    = $_POST['comment']         ?? null;
-if ($comment !== null) {
-    $comment = trim((string)$comment);
-    if ($comment === '') { $comment = null; }
+$id = isset($_POST['id']) && is_scalar($_POST['id']) ? (int)$_POST['id'] : 0;
+
+$name = isset($_POST['name']) && is_scalar($_POST['name'])
+    ? trim((string)$_POST['name'])
+    : '';
+
+$comment = null;
+if (isset($_POST['comment']) && is_scalar($_POST['comment'])) {
+    $comment = trim((string)$_POST['comment']);
+    if ($comment === '') {
+        $comment = null;
+    }
 }
-$isActiveRaw = $_POST['isActive']       ?? null;
+
+// Radio „Status" wysyła '0' albo '1' — zawsze jako tekst. Porównanie
+// ze ścisłą równością z 0 nigdy nie mogło się wykonać (B50).
+$isActiveRaw = $_POST['isActive'] ?? '1';
+$isActive = !is_scalar($isActiveRaw) || (string)$isActiveRaw !== '0';
 
 // --- Validation --------------------------------------------------------
 if ($name === '') {
-    echo json_encode(['success' => false, 'error' => 'Nazwa producenta jest wymagana.']);
-    exit();
+    if ($isAjax) {
+        echo json_encode(['success' => false, 'error' => 'Nazwa producenta jest wymagana.']);
+        exit();
+    }
+    $redirectBack((string)$id, 'Nazwa producenta jest wymagana.', true);
 }
-
-// isActive: radio can submit '0' or '1'. Treat anything else as 1
-// (active) since the form always renders with one radio checked.
-$isActive = ($isActiveRaw === '0' || $isActiveRaw === 0) ? false : true;
 
 // --- Persist ------------------------------------------------------------
 try {
@@ -70,53 +96,70 @@ try {
     $repo  = new ProducerRepository($MsaDB);
 
     if ($id <= 0) {
-        // CREATE — name uniqueness is enforced by the repo's existing
-        // validation (empty check) and surfaced as InvalidArgumentException.
-        $newId = $repo->create($name, $comment);
+        // CREATE — nazwa musi być unikalna (repo zgłasza duplikat jako
+        // InvalidArgumentException) i status idzie razem z nazwą.
+        $newId = $repo->create($name, $comment, $isActive);
+        if (!$isAjax) {
+            $redirectBack((string)$newId);
+        }
         echo json_encode([
             'success'  => true,
             'message'  => 'Producent dodany pomyślnie.',
             'new_id'   => $newId,
-            'edit_url' => $listingUrl . '/edit?id=' . $newId,
+            'edit_url' => prx_url('admin/purchase/producers/edit') . '?id=' . $newId,
         ]);
         exit();
     }
 
-    // UPDATE — name + comment + isActive. The repo's update() keeps the
-    // existing isActive if not passed, so we always pass it explicitly.
-    $ok = $repo->update($id, $name, $comment);
-    // Update isActive as a separate call so the operator can flip status
-    // without re-submitting name/comment logic.
-    $repo->toggleActive($id, $isActive);
-
-    if (!$ok && $repo->getById($id) === null) {
-        echo json_encode(['success' => false, 'error' => 'Nie znaleziono producenta #' . $id . '.']);
-        exit();
+    // UPDATE — nazwa, komentarz i status w jednym UPDATE'ie, więc
+    // nie ma okna, w którym `isActive` zostaje nieaktualny.
+    $updated = $repo->update($id, $name, $comment, $isActive);
+    if (!$updated) {
+        if ($isAjax) {
+            echo json_encode(['success' => false, 'error' => 'Nie znaleziono producenta #' . $id . '.']);
+            exit();
+        }
+        $redirectBack((string)$id, 'Nie znaleziono producenta #' . $id . '.', true);
     }
 
+    if (!$isAjax) {
+        $redirectBack((string)$id);
+    }
     echo json_encode([
         'success' => true,
         'message' => 'Zapisano zmiany.',
     ]);
+    exit();
 } catch (\InvalidArgumentException $e) {
-    echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+    // Walidacja po stronie repozytorium (pusta nazwa, duplikat nazwy) —
+    // komunikat jest po polsku i bez szczegółów SQL.
+    if ($isAjax) {
+        echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+        exit();
+    }
+    $redirectBack((string)$id, $e->getMessage(), true);
 } catch (\PDOException $e) {
+    // Surowy komunikat PDO i SQLSTATE zostają w logu serwera — do
+    // przeglądarki nie trafiają (B06).
     error_log('producer-edit-save PDO error: ' . $e->getMessage() . ' SQLSTATE=' . $e->getCode());
     // MySQL duplicate-entry: SQLSTATE 23000, error code 1062.
     if ($e->getCode() === '23000' || (isset($e->errorInfo[1]) && (int)$e->errorInfo[1] === 1062)) {
-        echo json_encode(['success' => false, 'error' => 'Producent o tej nazwie już istnieje.']);
-    } else {
-        // Surface the raw PDO message so we can see what's actually
-        // failing without digging through the error log.
-        echo json_encode([
-            'success' => false,
-            'error'   => 'Błąd bazy danych: ' . $e->getMessage() . ' (SQLSTATE ' . $e->getCode() . ')',
-        ]);
+        if ($isAjax) {
+            echo json_encode(['success' => false, 'error' => 'Producent o tej nazwie już istnieje.']);
+            exit();
+        }
+        $redirectBack((string)$id, 'Producent o tej nazwie już istnieje.', true);
     }
+    if ($isAjax) {
+        echo json_encode(['success' => false, 'error' => 'Błąd zapisu w bazie danych. Spróbuj ponownie.']);
+        exit();
+    }
+    $redirectBack((string)$id, 'Błąd zapisu w bazie danych. Spróbuj ponownie.', true);
 } catch (\Throwable $e) {
     error_log('producer-edit-save error: ' . $e->getMessage());
-    echo json_encode([
-        'success' => false,
-        'error'   => 'Wystąpił nieoczekiwany błąd: ' . $e->getMessage(),
-    ]);
+    if ($isAjax) {
+        echo json_encode(['success' => false, 'error' => 'Wystąpił nieoczekiwany błąd. Spróbuj ponownie.']);
+        exit();
+    }
+    $redirectBack((string)$id, 'Wystąpił nieoczekiwany błąd. Spróbuj ponownie.', true);
 }
