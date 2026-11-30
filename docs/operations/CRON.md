@@ -369,8 +369,8 @@ Counts, for every **active SKU** (excluding names ending in `_INTER`), how many 
 | `SKU` | SKU name |
 | `Opis` | SKU description (`list__sku.description`) |
 | `Ilość SMD` | Total SMD boards per one piece of the SKU (all types) |
-| `Liczba typów SMD` | Number of distinct SMD types used |
 | `Typy SMD` | Breakdown — one `SMD_NAME (qty)` per line, sorted by quantity desc |
+| `Liczba Typów` | Number of distinct SMD types used |
 
 The tab is written with `valueInputOption = 'RAW'` so the `\n` separators stay as in-cell line breaks (with `USER_ENTERED` Google Sheets parses the value as user input instead). `writeToSheet()` gained an optional 5th parameter `$valueInputOption` for this; all other callers keep the `USER_ENTERED` default.
 

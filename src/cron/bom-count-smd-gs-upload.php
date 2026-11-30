@@ -112,7 +112,7 @@ try {
     );
 
     $result = [
-        ["SKU", "Opis", "Ilość SMD", "Liczba typów SMD", "Typy SMD"]
+        ["SKU", "Opis", "Ilość SMD", "Typy SMD", "Liczba Typów"]
     ];
 
     foreach ($devices as $device) {
@@ -131,8 +131,8 @@ try {
             $device['name'],
             (string)($device['description'] ?? ''),
             round($smd['total'], 4),
-            count($smd['types']),
-            implode("\n", $types)
+            implode("\n", $types),
+            count($smd['types'])
         ];
     }
 
