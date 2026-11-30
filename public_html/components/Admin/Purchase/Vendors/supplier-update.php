@@ -47,6 +47,12 @@ $phone    = $readString('phone');
 $email    = $readString('email');
 $comment  = $readString('comment');
 
+// Przełącznik statusu w formularzu osoby kontaktowej — bez tego jego
+// wybór był po cichu ignorowany (status zmieniał tylko osobny
+// przycisk Włącz/Wyłącz).
+$isActiveRaw = $_POST['isActive'] ?? null;
+$isActive = is_scalar($isActiveRaw) ? ((string)$isActiveRaw === '1') : null;
+
 // --- Validation --------------------------------------------------------
 if ($id <= 0) {
     echo json_encode(['success' => false, 'error' => 'Nieprawidłowe ID osoby kontaktowej']);
@@ -67,7 +73,7 @@ try {
     // `update()` zwraca false, gdy rekordu już nie ma — wtedy zapis
     // nie może zgłosić sukcesu (BaseDB::update() zwraca true także
     // przy 0 zmienionych wierszach).
-    $ok = $repo->update($id, $name, $jobTitle, $phone, $email, $comment);
+    $ok = $repo->update($id, $name, $jobTitle, $phone, $email, $comment, $isActive);
     if (!$ok) {
         echo json_encode(['success' => false, 'error' => 'Nie znaleziono osoby kontaktowej #' . $id . '.']);
         exit();

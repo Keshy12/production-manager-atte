@@ -127,6 +127,20 @@ try {
     $ok = $vsRepo->update(999999, 'NIEISTNIEJACA', null, null, null, null);
     check('VendorSupplierRepository::update() na nieistniejącym id -> false', $ok === false, var_export($ok, true));
 
+    // Status osoby kontaktowej: null → nie ruszamy, 0 → zapisujemy.
+    $vsRepo->update($supId, 'SMOKE_TEST_OSOBA', 'Kierownik', '123', 'a@b.test', 'Komentarz', true);
+    $srow = $db->query('SELECT isActive FROM `list__vendor_supplier` WHERE id = ' . (int)$supId)->fetch(PDO::FETCH_ASSOC);
+    check('osoba: update() z isActive=true → aktywna',
+        (int)($srow['isActive'] ?? 0) === 1, 'isActive=' . var_export($srow['isActive'] ?? null, true));
+    $vsRepo->update($supId, 'SMOKE_TEST_OSOBA', 'Kierownik', '123', 'a@b.test', 'Komentarz', false);
+    $srow = $db->query('SELECT isActive FROM `list__vendor_supplier` WHERE id = ' . (int)$supId)->fetch(PDO::FETCH_ASSOC);
+    check('osoba: update() z isActive=false → nieaktywna',
+        (int)($srow['isActive'] ?? 1) === 0, 'isActive=' . var_export($srow['isActive'] ?? null, true));
+    $vsRepo->update($supId, 'SMOKE_TEST_OSOBA', 'Kierownik', '123', 'a@b.test', 'Komentarz');
+    $srow = $db->query('SELECT isActive FROM `list__vendor_supplier` WHERE id = ' . (int)$supId)->fetch(PDO::FETCH_ASSOC);
+    check('osoba: update() bez flagi statusu → status bez zmian',
+        (int)($srow['isActive'] ?? 1) === 0, 'isActive=' . var_export($srow['isActive'] ?? null, true));
+
     // Lista dostawców z filtrami (kontrakt search/count)
     $res = $repo->search(['status' => 'all', 'search' => '', 'hasArticles' => null, 'hasSuppliers' => null, 'dateFrom' => '', 'dateTo' => ''], 1, 10);
     check('search() zwraca rows/total/page/itemsPerPage',
