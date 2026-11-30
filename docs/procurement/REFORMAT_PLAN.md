@@ -829,8 +829,8 @@ reformat and each one is a self-contained diff.
 | H1 | P7 | `self::` called at global scope → **fatal error** on the email-drafts list page | B01 | S1 | **done** `371d472` |
 | H2 | P3 | `vendor-part-pack-add.php` + `vendor-part-comment.php` have **no method gate — a GET mutates data** | B02, B03 | S1 | S |
 | H3 | P2 | Deep pagination returns empty pages past ~5 and silently resets to page 1 | B21 | S1 | M |
-| H4 | P4/P5/P6 | `isActive` silently dropped on CREATE (3 pages) | B10, B11, B12 | S1 | S |
-| H5 | P2/P5 | `esc()` does not escape `"` → a `title="…"` attribute can be broken out of (XSS) | B04 | S1 | S |
+| H4 | P4/P5/P6 | `isActive` silently dropped on CREATE (3 pages) | B10, B11, B12 | S1 | ◐ producenci (`c95e24c`); P4/P6 do zrobienia |
+| H5 | P2/P5 | `esc()` does not escape `"` → a `title="…"` attribute can be broken out of (XSS) | B04 | S1 | ◐ P5 (`a22899f`, `escAttr` w `_shared/`); P2 do zrobienia |
 
 > Everything else stays in the §7 register and is dealt with later.
 
@@ -840,8 +840,8 @@ reformat and each one is a self-contained diff.
 |-------|-------|-----------|--------|
 | 0 | — | Fill in this document (plans for every page) | ☑ done |
 | 0.5 | P2/P3/P4/P5/P7 | The 5 hotfixes above | ☐ |
-| 1 | P5 (producers) | Smallest surface (9 files, 1 repo, 1 endpoint); validates the conventions on a low-risk page | ☐ |
-| 2 | P4 (vendors) | Same shape as P5; reuses the conventions | ☐ |
+| 1 | P5 (producers) | Smallest surface (9 files, 1 repo, 1 endpoint); validates the conventions on a low-risk page | ☑ done (`7637992`…`d41ae4b`) |
+| 2 | P4 (vendors) | Same shape as P5; reuses the conventions | ☐ **następny** |
 | 3 | P7 (email-drafts) | Small, isolated; the list page has no JS at all | ☐ |
 | 4 | P6 (vendor-parts) | Medium; depends on producers/vendors being settled | ☐ |
 | 5 | P2 (documents) | Medium; shared domain with `Admin/Purchase/Documents` — settle the Admin tree first | ☐ |
@@ -850,7 +850,14 @@ reformat and each one is a self-contained diff.
 | 8 | — | Cross-cutting work (§4.4): shared helpers, contract unification, domain-layer cleanup | ☐ |
 
 > Alternative order is acceptable — record the reason here:
-> **Decision:** …
+> **Decision:** P5 (faza 1) zrobione jako pilota — ustalilo konwencje:
+> `_shared/purchase-helpers.js` + `_shared/purchase-format.php`, podział
+> widoku na partiali, kontrakt endpointu, `escAttr()` w atrybutach,
+> usuwanie `.bind(this)` w handlerach delegowanych (pułapka, która
+> wyłączyła wszystkie przyciski listy). Kolejna strona: **P4 (faza 2)**.
+> Do rozważenia: przed P4 wrzucić do repo harness jsdom użyty do
+> weryfikacji P5 (`node` + `jsdom`), bo złapał regresję, której nie
+> wykryły żadne statyczne sprawdzenia.
 
 ---
 
