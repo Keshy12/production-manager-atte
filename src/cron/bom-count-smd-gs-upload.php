@@ -133,54 +133,92 @@ try {
         $outSmd[$row['id']] = $sum;
     }
 
-    // 3. Build the sheet payload
+    // 3. Build the payloads
+    //    Summary tab: one row per SKU
+    //    Detail tab: one row per SKU x SMD pair (sortable / filterable / pivot-ready)
     $devices = $MsaDB->query(
         "SELECT id, name, description FROM list__sku WHERE isActive = 1 AND name NOT LIKE '%_INTER' ORDER BY name ASC",
         \PDO::FETCH_ASSOC
     );
 
-    $result = [
+    $summaryRows = [
         ["SKU", "Opis", "Liczba Typów", "Typy SMD", "Suma komponentów"]
+    ];
+    $detailRows = [
+        ["SKU", "Opis", "SMD", "Ilość SMD", "Komponenty (OUT_SMD)", "Suma komponentów"]
     ];
 
     foreach ($devices as $device) {
         $smd = $countSmd('sku', $device['id'], 1.0);
         if ($smd['total'] <= 0) continue; // SKU without SMD boards is not listed
 
-        // Type breakdown: one SMD type per line, sorted by quantity desc.
-        // Each line shows how many of that SMD the SKU needs and how many
-        // components (OUT_SMD) that SMD is built of.
+        // Type breakdown, sorted by quantity desc
         arsort($smd['types']);
-        $types = [];
+        $typeNames = [];
         $componentsSum = 0.0;
         foreach ($smd['types'] as $smdId => $qty) {
             $name = $smdNames[$smdId] ?? "Unknown SMD ($smdId)";
-            $qtyLabel = rtrim(rtrim(number_format($qty, 4, '.', ''), '0'), '.');
             $outSmdQty = $outSmd[$smdId] ?? null;
-            $outLabel = $outSmdQty === null ? 'n/d' : rtrim(rtrim(number_format($outSmdQty, 4, '.', ''), '0'), '.');
-            $types[] = $name . ' (' . $qtyLabel . ') — komponenty: ' . $outLabel;
-            if ($outSmdQty !== null) $componentsSum += $qty * $outSmdQty;
+            $typeNames[] = $name;
+            $pairSum = $outSmdQty === null ? 0.0 : $qty * $outSmdQty;
+            $componentsSum += $pairSum;
+
+            $detailRows[] = [
+                $device['name'],
+                (string)($device['description'] ?? ''),
+                $name,
+                round($qty, 4),
+                $outSmdQty === null ? 'n/d' : round($outSmdQty, 4),
+                round($pairSum, 4)
+            ];
         }
 
-        $result[] = [
+        $summaryRows[] = [
             $device['name'],
             (string)($device['description'] ?? ''),
             count($smd['types']),
-            implode("\n", $types),
+            implode(', ', $typeNames),
             round($componentsSum, 4)
         ];
     }
 
     // 4. Write to Google Sheet
     $spreadsheetId = '1dVUCdqrqaMKBEN_ol75SjiFODKelDKX0fqRaO94_ydM';
-    $sheetName = 'ds_php_bom_count_smd';
+    $summarySheetName = 'ds_php_bom_count_smd';
+    $detailSheetName = 'ds_php_bom_count_smd_detail';
 
-    // RAW keeps the "\n" separators inside the "Typy SMD" cell as in-cell line breaks
-    if ($googleSheets->writeToSheet($spreadsheetId, $sheetName, '', $result, 'RAW')) {
-        echo "Successfully updated Google Sheet.\n";
-    } else {
-        throw new Exception("Failed to write data to Google Sheets");
+    $summarySheetId = $googleSheets->ensureSheet($spreadsheetId, $summarySheetName);
+    $detailSheetId = $googleSheets->ensureSheet($spreadsheetId, $detailSheetName);
+    if (!$summarySheetId || !$detailSheetId) {
+        throw new Exception("Failed to prepare Google Sheet tabs");
     }
+
+    if (!$googleSheets->writeToSheet($spreadsheetId, $summarySheetName, '', $summaryRows)) {
+        throw new Exception("Failed to write summary to Google Sheets");
+    }
+    if (!$googleSheets->writeToSheet($spreadsheetId, $detailSheetName, '', $detailRows)) {
+        throw new Exception("Failed to write detail to Google Sheets");
+    }
+
+    // Bold header, frozen first row, sensible column widths, filter row on the detail tab
+    $googleSheets->formatSheet($spreadsheetId, $summarySheetName, $summarySheetId, [
+        0 => 180, // SKU
+        1 => 320, // Opis
+        2 => 120, // Liczba Typów
+        3 => 280, // Typy SMD
+        4 => 150, // Suma komponentów
+    ], true, false);
+
+    $googleSheets->formatSheet($spreadsheetId, $detailSheetName, $detailSheetId, [
+        0 => 180, // SKU
+        1 => 320, // Opis
+        2 => 160, // SMD
+        3 => 110, // Ilość SMD
+        4 => 170, // Komponenty (OUT_SMD)
+        5 => 150, // Suma komponentów
+    ], true, true);
+
+    echo "Successfully updated Google Sheet.\n";
 
 } catch (Exception $e) {
     echo "Error occurred: " . $e->getMessage() . "\n";
