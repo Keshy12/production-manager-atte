@@ -20,6 +20,11 @@ in what order, and how we verify it.
 **Read-only recon of all 7 pages + the shared domain layer is complete.** Every
 problem below is backed by a `path:line` reference in the per-page sections.
 
+> **235 findings are recorded in the bug register (§7)**, with severity, location,
+> symptom and a suggested fix. That register is the authoritative list — the
+> per-page work-item tables (§3) reference the same issues in execution order.
+> Everything in §7 is **deferred**: it is not part of the structural reformat.
+
 ### 0.1 Scale
 
 | | |
@@ -816,13 +821,15 @@ Five defects are worth fixing **now**, as small isolated commits, while the code
 is still familiar and before the files move. They are independent of the
 reformat and each one is a self-contained diff.
 
-| # | Page | Defect | Severity | Est. |
-|---|------|--------|----------|------|
-| H1 | P7 | `self::` called at global scope → **fatal error** on the email-drafts list page | **High** | S |
-| H2 | P3 | `vendor-part-pack-add.php` + `vendor-part-comment.php` have **no method gate — a GET mutates data** | **High** | S |
-| H3 | P2 | Deep pagination returns empty pages past ~5 and silently resets to page 1 | High | M |
-| H4 | P4/P5/P6 | `isActive` silently dropped on CREATE (3 pages) | High | S |
-| H5 | P2/P5 | `esc()` does not escape `"` → a `title="…"` attribute can be broken out of (XSS) | High | S |
+| # | Page | Defect | Bug ID | Severity | Est. |
+|---|------|--------|--------|----------|------|
+| H1 | P7 | `self::` called at global scope → **fatal error** on the email-drafts list page | B01 | S1 | S |
+| H2 | P3 | `vendor-part-pack-add.php` + `vendor-part-comment.php` have **no method gate — a GET mutates data** | B02, B03 | S1 | S |
+| H3 | P2 | Deep pagination returns empty pages past ~5 and silently resets to page 1 | B21 | S1 | M |
+| H4 | P4/P5/P6 | `isActive` silently dropped on CREATE (3 pages) | B10, B11, B12 | S1 | S |
+| H5 | P2/P5 | `esc()` does not escape `"` → a `title="…"` attribute can be broken out of (XSS) | B04 | S1 | S |
+
+> Everything else stays in the §7 register and is dealt with later.
 
 ### 5.2 Structural phases
 
@@ -866,15 +873,299 @@ reformat and each one is a self-contained diff.
 
 ---
 
-## 7. Progress log
+## 7. Bug register — findings to be dealt with separately
 
-| Date | Page | Change | Files touched | Verified by | Commit |
-|------|------|--------|---------------|-------------|--------|
-| | | | | | |
+Every defect found during the recon, recorded here. **None of these are part of
+the structural reformat** — they are tracked and fixed in their own commits
+(§5.1 suggests which first).
+
+Severity:
+**S1** = breaks the page / data loss / security · **S2** = wrong behaviour visible to the user ·
+**S3** = wrong behaviour under an edge case · **S4** = polish / a11y / consistency.
+
+Status column: `☐` = open. Tick when fixed and note the commit.
+
+### 7.1 S1 — blocking, security and data-integrity defects
+
+| # | Page | Location | What happens | Suggested fix | Status |
+|---|------|----------|--------------|---------------|--------|
+| B01 | P7 | `email-drafts-view.php:434,437` | `self::ed_vendor_chip(...)` called at global scope → **PHP fatal** `Cannot access "self" when no class scope is active`. Trigger: a vendor points at a draft that is not the global default | drop `self::` / move the helper to a class | ☐ |
+| B02 | P3 | `vendor-part-pack-add.php`, `vendor-part-comment.php` | **no method gate** — a GET request mutates data (pack list / comment). They are POST-only only by accident of `.htaccess` | add the POST gate | ☐ |
+| B03 | P3 | `cart-active-docs.php` | **no method gate** — a GET returns the document set | add the POST gate | ☐ |
+| B04 | P5 (and every page using the same helper) | `producers-view.js:253-254,272` | `esc()` escapes `& < >` but **not `"`** → a producer name containing a quote breaks out of the `title="…"` attribute (**XSS**) | use the existing `escAttr()` (`close-po.js:29`) everywhere | ☐ |
+| B05 | P4 | `edit/vendor-edit-save.php:198-202`; `edit/vendor-parts-modal-list.php:156-165` | raw PDO message + SQLSTATE returned to the browser (table/column names leak) | log server-side, return a generic Polish message | ☐ |
+| B06 | P5 | `edit/producer-edit-save.php:111-114,118-121` | raw PDO message + SQLSTATE returned to the browser | same as B05 | ☐ |
+| B07 | P6 | `edit/vendor-part-edit-save.php:216-219,223-226` | raw PDO message + SQLSTATE returned to the browser | same as B05 | ☐ |
+| B08 | P7 | `edit/email-draft-edit-save.php:188-192` | raw PDO message + SQLSTATE returned to the browser | same as B05 | ☐ |
+| B09 | P3 | `cart-create-document.php:129,166`; `vendor-shop-url.php:51` | raw exception text returned to the browser | same as B05 | ☐ |
+| B10 | P4 | `class-vendorrepository.php:95` + `edit/vendor-edit-save.php:165-178` | **`isActive` silently dropped on CREATE** — the repository hard-codes `1`; creating a vendor as "Nieaktywny" stores it active, with no error | pass `isActive` to `create()` | ☐ |
+| B11 | P5 | `class-producerrepository.php:58-62` + `edit/producer-edit-save.php:75` | **same `isActive` bug** for producers | pass `isActive` to `create()` | ☐ |
+| B12 | P6 | `class-vendorpartrepository.php:389` + `edit/vendor-part-edit-save.php:140-149` | **same `isActive` bug** for vendor-parts | pass `isActive` to `create()` | ☐ |
+| B13 | P5/P6/P7 | `src/classes/DB/class-basedb.php:108-121` → `BaseDB::update()` | returns `$query->execute()` → **`true` even when 0 rows matched**, so updating a deleted row reports success | return the affected-row count, or check the row first | ☐ |
+| B14 | P6 | `class-vendorpartrepository.php:351-354` vs `:391-395` | the docblock says `create()` does **not** insert packs while the code **does** → the seed pack is inserted **twice** and survives only thanks to `INSERT IGNORE` / `ON DUPLICATE KEY` | fix the contract; one writer for the pack table | ☐ |
+| B15 | P3 | `cart-create-document.php:32-33` (docblock) | claims "the whole create is wrapped in a single transaction" — **false**: `PurchaseActionHandler::createDocument()` commits internally (`:80,88`), so a failed item insert leaves an **orphan header**, papered over by a hand-written `DELETE` (`:158-164`) | one real transaction, or use the repositories' `update()` | ☐ |
+| B16 | P6 | `src/classes/Utils/ComponentRenderer/class-selectrenderer.php:261-284` | `renderArraySelect()` / `renderArraySelectWithSubtext()` inject vendor/producer/part names into `<option>` **without `htmlspecialchars`** (**XSS**) — the local `vp_render_options` does escape | escape in the shared renderer | ☐ |
+| B17 | P2 | `documents-table.php` (whole file) | **no method gate** — a plain GET returns the default unfiltered document list | add the POST gate | ☐ |
+| B18 | P3 | `vendor-part-search.php:25-28` | 403 is returned as **HTTP 200** with an error object → the client's `.done` runs the success path on an object → `vpSearchRows.forEach is not a function` → **the user sees no error at all** and `.fail` never runs | proper status code + envelope | ☐ |
+| B19 | P3 | `cart-active-docs.php:24-28`, `cart-vendors-refresh.php`, `vendor-part-search.php` | 403/validation errors return **HTTP 200** → the client stores the error body as data → the badges silently render as "—" (**silent data loss, no error surfaced**) | proper status codes + `{success:false,error}` | ☐ |
+| B20 | P3 | `cart-view.php:744` | `json_encode($vendorPartsIndex, JSON_UNESCAPED_UNICODE)` emitted unescaped inside `<script>` → a vendor/part name containing `</script>` **breaks the page** | add `JSON_HEX_TAG\|JSON_HEX_APOS\|JSON_HEX_AMP\|JSON_HEX_QUOT` | ☐ |
+| B21 | P2 | `documents-table.php:164-169` vs `:178-210` | **deep-pagination bug**: `totalCount` sums both tables but the row set is capped per type → pages past ~5 come back **empty**, and the JS silently resets to page 1 (`documents-view.js:668-672`) | one pagination model across both types | ☐ |
+
+### 7.2 S2 — wrong behaviour visible to the user
+
+| # | Page | Location | What happens | Suggested fix | Status |
+|---|------|----------|--------------|---------------|--------|
+| B22 | P3 | `cart-vendors-refresh.php:34-50` | returns a **reduced** payload (no currency/lead time/comment) → after adding an article the **default currency silently reverts to PLN** (`cart-view.js:611-616` vs `:2242`) | return the full payload, or merge the endpoint into the repository one | ☐ |
+| B23 | P2 | `document-send-ajax.php:121-128`, `documents-send-ajax-load.php:121-128` | the PO label map has **no `in_progress` key** → a PO in that state shows the raw machine value `in_progress` in the UI | add the key | ☐ |
+| B24 | P2 | `documents-view.js:1204` | `plural(totalCount, 'dokumentu', …)` → **"z 5 dokumentu"** | use the correct triple (as at `:1141`) | ☐ |
+| B25 | P2 | `document-send-ajax.php:76-84`, `document-confirm-ajax.php:78-86`, `document-rfq-respond-ajax.php:94-102`, `document-po-respond-ajax.php:139-153` | 4 date normalisers that **disagree** — the confirm endpoint rejects a `datetime-local` value that the PO-respond endpoint accepts | one normaliser | ☐ |
+| B26 | P2 | `documents-view.js:496-516` vs `:734-761` | the same tile shows **two different numbers** in the toolbar and in the "Ukryte karty" modal | one counting source | ☐ |
+| B27 | P2 | `documents-table.php:83-113` / `:114-146` | ~150-line per-item parsers duplicated in the RFQ/PO respond endpoints (the files call each other "Bliźniak") | one shared normaliser — keep the PO variant's `datetime-local` acceptance | ☐ |
+| B28 | P2 | `documents-view.js:44-54`, `document-send-ajax.php:114-128`, `documents-send-ajax-load.php:113-128`, `documents-edit.php:198-227` | 4 state→label maps that **already disagree** — `converted` is rendered as "Skonwertowane na PO" / "Przekonwertowane" / "skonwertowane na PO" | one map | ☐ |
+| B29 | P3 | `cart-view.js:533-560` | the cart's state map is **missing `converted` and `in_progress`** → those states render the **raw English token** | one shared map (B28) | ☐ |
+| B30 | P3 | `cart-view.js:396-407` vs `:909-929` | the same value is rendered as **`2.5`** in one place and **`2,50`** in another (dot vs `pl-PL`) | one number format | ☐ |
+| B31 | P3 | `cart-view.js:2030` | "Dodano 2 do istniejącej pozycji (**id 123**)" — exposes an **internal id** and prints a raw float | format the quantity, drop the id | ☐ |
+| B32 | P3 | `cart-view.js:3204-3207` | "Usunąć pozycje dostawcy?" + "**zostanie trwale usuniętych**" — wrong number/gender agreement (wrong for n=1) | proper pluralisation | ☐ |
+| B33 | P3 | `cart-view.js:1456` | "3 **wynik(ów)**" — the `(ów)` hack | proper pluralisation | ☐ |
+| B34 | P3 | `cart-view.js:1747` vs `:1852` | "Pokaż **pozycje**" vs "Usuń wszystkie **pozycje**" — `pozycje`/`pozycji` mixed | one rule | ☐ |
+| B35 | P7 | `email-drafts-view.php:111-117` | "**1 dostawców**" / "2 dostawców" — Polish needs *dostawca / dostawcy / dostawców* | proper pluralisation | ☐ |
+| B36 | P7 | `email-draft-edit-save.php:133` | the raw enum list "**rfq, po, both**" is shown to the operator | Polish labels | ☐ |
+| B37 | P5 | `producers-view.php:93,99` vs `:134-135` | "Aktywni/Nieaktywni" (tiles) vs "Aktywne/Nieaktywne" (toolbar) — the same dimension labelled two ways on one page | one wording | ☐ |
+| B38 | P4 | `vendors-view.php:136-137` vs `:89,95` | the same defect on the vendors page ("Aktywne/Nieaktywne" vs "Aktywni/Nieaktywni") | one wording | ☐ |
+| B39 | P5 | `producers-view.php:41` vs `:114` | the group is called "Niekompletne dane" but its single tile reads "Bez artykułów" | one wording | ☐ |
+| B40 | P6 | `vendor-parts-view.php:64` vs `:141`, `:226` | one dimension with two names: "Niekompletne dane" vs "Bez opakowanie" | one wording | ☐ |
+| B41 | P5 | `producers-view.js:98` + `producer-edit-view.js:123` | "Producent #" is followed by the **literal `1`**, not the real id | pass the real id | ☐ |
+| B42 | P5 | `index.php:181` vs `producer-edit-view.php:203` | in CREATE mode the tab title says "**Edytuj producenta**" while the page says "Dodaj producenta" | title per mode | ☐ |
+| B43 | P2 | `documents-view.php:118-121` vs `documents-table.php:87,118` | "Ukryj zakończone" claims to hide *skonwertowane / odebrane w całości / anulowane* but the SQL hides fewer states | fix the wording or the query | ☐ |
+| B44 | P2 | `documents-view.php:167-174` vs `documents-view.js:85` | the tile "Częściowo przyjęte" actually covers **two** states (`in_progress` + `partially_received`), whose picker label is "Częściowo odebrane" | one label per state | ☐ |
+| B45 | P1 | `receipts-view.php:219` vs `:281`, `receipts-view.js:67`, `receipts-helpers.php:91` | 3 different labels for the same PO state ("Przyjęcie w toku" / "Częściowo przyjęte") | one map | ☐ |
+| B46 | P1 | `receipts-view.js:1219` | "N zamówień ma **pozycje** po terminie" — wrong for 5+ ("pozycji") | proper pluralisation | ☐ |
+| B47 | P1 | `receipts-view.js:1602` vs `delivery-page.php:246` | the empty state says "Szkic zapisuje się sam, gdy zaczniesz wpisywać dostawę" — the flow now requires clicking "Zapisz dokument dostawcy" first | update the text | ☐ |
+| B48 | P1 | `delivery-common.php:65` vs `delivery-page.js:281` | two different server-error messages for the same class of failure ("Błąd serwera" / "Błąd komunikacji z serwerem") | one wording | ☐ |
+| B49 | P1 | `close-po.js:165-169` + `:484-487` | "przyjęto **0 z 0** pozycji" is shown although the queue only knows aggregates | hide the counts when unknown | ☐ |
+| B50 | P5 | `producer-edit-save.php:65` | `($isActiveRaw === '0' || $isActiveRaw === 0)` — `$_POST` values are strings, so `=== 0` can never be true | drop the dead comparison | ☐ |
+| B51 | P5 | `producer-edit-save.php:92-95` | the "producer not found" branch is **dead** (see B13) — saving a deleted producer reports success | see B13 | ☐ |
+| B52 | P5 | `producer-edit-save.php:106-107` | the duplicate-name branch is **unreachable** — `list__producer` has no unique index and the repository performs no check; the comment claims otherwise | add a real uniqueness check, or drop the branch | ☐ |
+| B53 | P5/P6/P7/P4 | `producer-list.php:23,33`, `vp-list.php`, `vendor-list.php`, `email-draft-edit-save.php` | `$_POST['search']` is not type-checked → `search[]=x` reaches `trim((string)…)` → **"Array to string conversion"** | type-check the input | ☐ |
+| B54 | P2 | `documents-table.php:90-142`, `:236,259,297,327,360` | **string-concatenated SQL** (10 sites) instead of prepared statements | bind the parameters | ☐ |
+| B55 | P2 | `vendor-supplier-create-ajax.php:76-81` | the comment says the email check is "only a warning, does not block the save" but the code **exits with an error** | fix the comment or the code | ☐ |
+| B56 | P2 | `vendor-supplier-update-ajax.php:61` | the error message leaks a raw English field key (`"Nieprawidłowa wartość pola {$f}."` → `job_title`) | use the Polish label | ☐ |
+| B57 | P5 | `producer-edit-view.php:74` + `:82` | the vendor-part count and rows are fetched in **2 separate queries** for one number | one query | ☐ |
+| B58 | P4/P5/P6/P7/P2/P3 | `index.php` + every view | the auth gate is **re-implemented in the views** although `index.php` already calls `requireAdmin()`; on the vendors/producers pages it sits **after** the header was flushed, so reaching it would emit "headers already sent" | delete the duplicated gates | ☐ |
+| B59 | P3 | `cart-view.js:2125` + `Admin/Purchase/VendorParts/vp-add.php` | the cart calls an endpoint in the **Admin tree** — the folder boundary is inverted | move the endpoint or document the dependency | ☐ |
+| B60 | P3 | `cart-view.js:1590-1608` vs `:1620-1644` | **two independent caches** for the same endpoint → 2 POSTs, 2 payload shapes, 2 invalidation paths | one cache | ☐ |
+| B61 | P3 | `cart-view.js:1607`, `:1639-1643` | a **failed** active-docs fetch is indistinguishable from "no documents" → the badges show "—" with no error | surface the failure | ☐ |
+| B62 | P3 | `cart-view.js:2227-2229`, `:2702-2704`, `:2772-2776`, `:1458` | the server's Polish error message is **discarded** and replaced by a generic string | surface `r.error` | ☐ |
+| B63 | P1 | `delivery-page.js:3143` | `.catch(function () {})` **silently swallows** the error | handle it | ☐ |
+| B64 | P1 | `close-po.js:381`, `:441` | the `.fail` handler falls back to the raw status string as the user-facing message ("error") | use a Polish message | ☐ |
+| B65 | P1 | `delivery-page.js:2590`, `:2805`, `:2818` | raw server error strings are surfaced to the operator without translation | translate | ☐ |
+| B66 | P4 | `vendor-edit-view.js:120-125` | every supplier mutation does a **full page reload**, discarding the unsaved vendor form | update in place | ☐ |
+| B67 | P4 | `edit/vendor-edit-save.php:184-185` | `update()` + `toggleActive()` are 2 statements with **no transaction** → a failure between them leaves the row half-updated | one transaction | ☐ |
+| B68 | P4/P5/P6/P7 | the save endpoints | multi-statement writes (row + pointer table) are **not transactional** | one transaction | ☐ |
+| B69 | P2/P5/P6/P4/P3 | the JS | URLs are built from a **hard-coded `/atte_ms_new`** prefix → every deep-link breaks on a different prefix or port (and `cart-create-document.php:170` / `index.php:277` hard-code `http://`) | one URL builder fed by `BASEURL` / `COMPONENTS_PATH` | ☐ |
+| B70 | P3 | `cart-view.php:348-350` + `cart-view.js` (854, 872, 938, 1077, 1377) | a **hidden `<select>` is used as the data bus** — its `data-*` attributes are the page's de-facto API, so any markup change is a behaviour change | a real payload | ☐ |
+| B71 | P2 | `documents-table.php` + `documents-view.js:660` | `snapshot_ts` is sent on every request and **never read** by the endpoint | implement or remove | ☐ |
+| B72 | P2 | `documents-view.php:59-62` | a duplicate auth gate redirects to `/` while `requireAdmin()` redirects to `/login` — two auth conventions on one page | delete the duplicate | ☐ |
+| B73 | P3 | `cart-vendors-refresh.php:14` | the docblock says "GET only, no params" while the code **enforces POST** | fix the docblock | ☐ |
+| B74 | P1 | `delivery-common.php:24` | `JSON_PARTIAL_OUTPUT_ON_ERROR` → on an encoding failure PHP emits **partial/invalid JSON** with HTTP 200 | fail loudly | ☐ |
+| B75 | P1 | `delivery-line-allocate.php:25-33` | no `po_item_id > 0` check and a non-numeric `quantity` passes through | validate | ☐ |
+| B76 | P1 | `delivery-line-save.php:20,34-42` | the quantity is passed to the handler as a **raw string**, with no numeric validation at the endpoint | validate | ☐ |
+| B77 | P1 | `delivery-list.php:28` | the endpoint returns **up to 5,000 rows** in one payload; the client then filters locally | server-side filtering | ☐ |
+| B78 | P1 | `receipts-view.js:39,1566-1569` | "Pokaż więcej" increments the page size by 500 client-side instead of paging | real paging | ☐ |
+
+### 7.3 S3 — edge cases and dead code
+
+| # | Page | Location | What happens | Suggested fix | Status |
+|---|------|----------|--------------|---------------|--------|
+| B79 | P1 | `receipts-history.php` (205 lines) | **no caller** since the 2026-11-11 migration — duplicated paging SQL | delete | ☐ |
+| B80 | P1 | `receipt-get.php` (110 lines) | **no caller** — it served the modal that was replaced by the detail page | delete | ☐ |
+| B81 | P1 | `receipts-view.php:58` | includes `receipts-helpers.php` but **never calls a single `rx_*` function** | drop the include | ☐ |
+| B82 | P1 | `receipts-view.php:49-50`, `receipts-ui.css:3,1148,1153` | references to a **deleted stylesheet** `receipts.css` | remove | ☐ |
+| B83 | P1 | `receipts-history.php:84,163` | comments point at JS functions that **no longer exist** (`applyHistoryView()`, `historyRowHtml()`) | remove | ☐ |
+| B84 | P1 | `delivery-post-preview.php:19` | `$userId` is assigned and never used | remove | ☐ |
+| B85 | P1 | `close-po.js:143-206` vs `:474-500` | the `items` branch is **unreachable** — no caller ever passes a position list | remove | ☐ |
+| B86 | P1 | `close-po.js:448-451` | `window.ReceiptClosePo` is exported but **never called** anywhere | remove | ☐ |
+| B87 | P1 | `receipts-ui.css:411-680`, `delivery-ui.css:1025-1053,1129` | legacy `.rx-qrow` / `.dv-legacy` / `.dv-byvendor` CSS with **no markup anywhere in the repo** | delete | ☐ |
+| B88 | P1 | `receipts-queue.php:104,138,187`, `delivery-common.php:131` | the `in_progress` state is still filtered/counted although **nothing produces it** since Q4 | decide and remove | ☐ |
+| B89 | P4 | `Admin/Purchase/Vendors/vendor-part-toggle-active.php` | **no caller anywhere** — an orphan endpoint that is still publicly reachable | delete | ☐ |
+| B90 | P4 | `edit/table-row-template.php` | contains only an HTML comment — **no template**; included by the list page from the `edit/` folder | delete | ☐ |
+| B91 | P5 | `edit/table-row-template.php` | the same — the `producerRowTemplate` id is referenced nowhere | delete | ☐ |
+| B92 | P6 | `table-row-template.php` | the same — the template id is referenced nowhere | delete | ☐ |
+| B93 | P6 | `vp-search-parts.php`, `vp-search-producers.php`, `vp-search-units.php` | **no callers**, GET-only → unreachable behind `.htaccess:24`; they return a bare array, breaking the envelope | delete | ☐ |
+| B94 | P2 | `document-confirm-ajax.php` (117 lines) | **no caller** — superseded by `document-po-respond-ajax.php` | delete | ☐ |
+| B95 | P2 | `Admin/Purchase/RFQs/search-vendor-parts.php` + the whole `Admin/Purchase/RFQs/` folder | **no references**; the folder has no `index.php` case | delete | ☐ |
+| B96 | P3 | `cart-view.js:336-344` | `destroyAndReinitSelectpicker` — **no callers** | delete | ☐ |
+| B97 | P3 | `cart-view.js:106-108` | `$cartQtyWrap`, `$cartPriceWrap`, `$cartCurrencyWrap` — **never referenced** | delete | ☐ |
+| B98 | P3 | `cart-view.js:50` (+ 9 write sites) | `state.lastDerived` is **write-only** — never read | delete | ☐ |
+| B99 | P3 | `purchases.css:7-15,19-28` | `#selectionDocsHeader…`, `.clear-picker-link`, `.select-vendor-link` — **no markup anywhere** | delete | ☐ |
+| B100 | P4/P5/P6 | `vendor-list.php:75`, `producer-list.php:70`, `vp-list.php:81` | the `stats['all']` COUNT is computed on every list load and **never used** | remove | ☐ |
+| B101 | P4/P5/P6 | `vendors-view.js:93-108`, `producers-view.js:87-105`, `vendor-parts-view.js:106-124` | the `?updated/?created` flash blocks are **unreachable** — nothing ever navigates back with those params | remove | ☐ |
+| B102 | P4/P5/P6 | `vendor-edit-view.js:160-165`, `producer-edit-view.js:438`, `vendor-part-edit-view.js:438` | the `&created=1` flag is appended to the edit URL, but the **edit page never reads it** | remove | ☐ |
+| B103 | P6 | `edit/vendor-part-edit-save.php:86-91` | the pack-validation loop is **unreachable** — entries are already filtered to `$f > 0` | remove | ☐ |
+| B104 | P6 | `class-vendorpartrepository.php:81-97,99-117,139-157,513-527` | `getAll`, `getByVendor`, `getByPart`, `getPackQuantities` — **zero call sites** | delete | ☐ |
+| B105 | shared | `class-vendorrepository.php:38,269`; `class-producerrepository.php:24,41`; `class-emaildraftrepository.php:469`; `class-rfqrepository.php:41,55,68`; `class-purchaseorderrepository.php:46,60,73`; `class-orderreceiptrepository.php:90,140`; `class-deliveryrepository.php:92,101,113,127`; `class-vendorsupplierrepository.php:115,149,203` | **18 public repository methods with zero call sites** | delete | ☐ |
+| B106 | shared | `class-purchaseactionhandler.php:221,391,1351,1675` | 4 public handler methods with zero call sites | delete | ☐ |
+| B107 | shared | 9 DTO files (`class-vendor.php:4`, `class-producer.php:4`, `class-vendorpart.php:4`, `class-vendorsupplier.php:4`, `class-rfq.php:4`, `class-rfqitem.php:4`, `class-purchaseorder.php:4`, `class-purchaseorderitem.php:4`, `class-orderreceipt.php:4`) | `use Atte\DB\MsaDB;` is imported but **never used** | remove | ☐ |
+| B108 | shared | `class-vendorpart.php:13,36` | `vendorJmId` is typed `int` (non-nullable) but the DB allows NULL → it is coerced to `0` and rendered as "no unit selected" | make it `?int` | ☐ |
+| B109 | shared | `class-vendorpartrepository.php:170-173,226-233` | the `searchAlsoPartName` flag exists **only** for a view concern (the vendor modal) — a view concern documented inside the data layer | move it to the query that needs it | ☐ |
+| B110 | shared | `class-vendorpartrepository.php:456-459` | the comment claims "PDO rolls back automatically when `inTransaction()` is false on entry" but the method **calls `beginTransaction()` itself** | fix the comment | ☐ |
+| B111 | shared | `class-vendorpartrepository.php:220` vs `vp-search-*.php:13` | LIKE escaping differs — the repository escapes `\` too, the endpoints do not | unify | ☐ |
+| B112 | shared | `class-emaildraftrepository.php:22,142,192-194,520-523` | 3 inconsistent projection shapes from one repository (camelCase / snake_case / stdClass) | unify | ☐ |
+| B113 | shared | `class-purchaseactionhandler.php:210` | `itemRepository(string $type)` has **no return type** | add it | ☐ |
+| B114 | shared | `class-purchaseactionhandler.php:2002,2140,2160,1882,1901,1927` | untyped parameters in the delivery flow | type them | ☐ |
+| B115 | shared | 13 repository/handler files | `private $MsaDB;` — untyped property, always set from a typed constructor argument | type it | ☐ |
+| B116 | shared | `class-deliverymatcher.php:36` vs `class-purchaseactionhandler.php:2531,2541,2542,2577` vs `delivery-common.php:147` | the same epsilon is written **3 ways** (`1e-6`, `0.000001`) | one constant | ☐ |
+| B117 | shared | `class-purchaseactionhandler.php` (59 sites) | the 9 repositories are instantiated **inline** instead of being injected | inject them (last) | ☐ |
+| B118 | shared | `class-purchaseorderitemrepository.php:23`, `class-deliverylinerepository.php:30,117` | the code selects `expected_delivery_date` and `delivery_line.currency`, which exist **only via migration scripts** — not in `atte_ms_struct.sql` | keep the schema dump in sync | ☐ |
+| B119 | docs | `docs/code/CLASSES.md:487` | claims `PurchaseActionHandler` is "~460 lines" — it is **3,099** | fix | ☐ |
+| B120 | docs | `docs/system/ROUTING.md:108` | documents the route as `admin/purchase/cart` — the real route is `purchase/cart` | fix | ☐ |
+| B121 | docs | `docs/system/ROUTING.md:109` | documents a route `admin/purchase/receipts` that **no longer exists** | fix | ☐ |
+| B122 | docs | `docs/code/MODULES.md:296-299` | documents `cart-action.php` — the file **no longer exists** | fix | ☐ |
+| B123 | docs | `docs/code/MODULES.md:337` | says `purchases.css` lives in `assets/layout/` — it lives in `components/purchases/cart/` | fix | ☐ |
+| B124 | docs | `index.php:214-218` | a stale comment says the include path is "a placeholder until the designer lane publishes it" — it **is** published | fix | ☐ |
+| B125 | docs | `documents-send.php:40`, `documents-send-ajax-load.php:408` | both point at a **non-existent** `documents-send-get.php`; the log tag says `'documents-send-get error'` | fix | ☐ |
+| B126 | docs | `documents-send-ajax-load.php:11` | the docblock says "**GET** (query string)" but the file enforces POST | fix | ☐ |
+
+### 7.4 S4 — consistency, accessibility and polish
+
+| # | Page | Location | What happens | Suggested fix | Status |
+|---|------|----------|--------------|---------------|--------|
+| B127 | P1/P2/P3 | the cart grid, the document list, the cart table | the tables are `div`-based with the header row `aria-hidden` → a screen reader hears **no column names** (P1/P2) or no cell names (P3) | real table semantics, or `role="row"/"cell"` + header labels | ☐ |
+| B128 | P3 | `cart-view.js:1856` | the cart table header row is `aria-hidden="true"` and the per-cell labels are `display:none` on desktop | as B127 | ☐ |
+| B129 | P3 | `cart-view.js:1440-1444` | the search-result counter has no `aria-live` → the count is silent for AT | add a live region | ☐ |
+| B130 | P1 | `delivery-page.php:339-341`, `delivery-page.js:2114` | the combobox has no `aria-activedescendant`, the options have **no `id`**, and there is no `aria-haspopup` → the highlighted option is not announced | complete the combobox pattern | ☐ |
+| B131 | P1 | `delivery-page.js:3090-3106` | the click-to-confirm pattern changes the button label with **no `aria-live`** | add a live region | ☐ |
+| B132 | P1 | `delivery-page.php:511` | the post modal is `data-backdrop="static" data-keyboard="false"` → the operator cannot escape with Esc, and the cancel button is hidden until the preview loads | allow Esc | ☐ |
+| B133 | P1 | `receipts-view.js:1653`, `delivery-page.js:2799,2810` | `window.confirm()` is used for the draft delete and the delivery cancel (the project convention reserves it for destructive ops — these qualify, but an in-app modal is the house style) | use the in-app modal | ☐ |
+| B134 | P1/P4/P5/P6/P7 | the edit forms | `<form>` without `action` + a `disabled` submit → the form is **unusable without JS**, and a manual POST is dropped by the `.htaccess` POST rule | add a fallback / a `<noscript>` hint | ☐ |
+| B135 | P4/P5/P6/P7 | the edit pages | the collapsed-card summary is a mouse-only `<p>` with a click handler (the header button is the accessible control) | make the summary non-interactive, or focusable | ☐ |
+| B136 | P5 | `producers-view.js:271-272` | the row `aria-label` is **identical on every row** → a screen-reader user cannot tell which producer the button edits | name the row | ☐ |
+| B137 | P6 | `vendor-parts-view.php:110-129` vs `:213-216` | two mirrored "Status" controls with **inconsistent ARIA** (`aria-pressed` on one, not the other) | unify | ☐ |
+| B138 | P6 | `vendor-parts-view.js:207-212` | clicking the last lit status tile does **nothing at all** — the rule is only in a `title` attribute | announce the reason | ☐ |
+| B139 | P6 | `vendor-parts-view.php:220,230-235` | the visible segment labels are `aria-hidden="true"`; the date inputs have only `aria-label` | add visible labels | ☐ |
+| B140 | P7 | `email-draft-edit-view.php:517-527` | the collapse header is a `<div role="button">` with **no `tabindex`** → not keyboard-operable | make it a real `<button>` | ☐ |
+| B141 | P7 | `email-draft-edit-view.php:586` | the "Status" radio group has no `for`/`id`/`aria-labelledby` (the adjacent "Typ dokumentu" group does) | label it | ☐ |
+| B142 | P7 | `email-drafts-view.php:463` | the row edit button's `aria-label` is identical on every row | name the row | ☐ |
+| B143 | P2 | `rfq-convert-modal.php:62` | `aria-label="Close"` (English) while the identical button on the same page says "Zamknij" | unify | ☐ |
+| B144 | P2 | `documents-view.js:1059-1075` | `aria-expanded="false"` is hard-coded and never updated after the menu opens | update it | ☐ |
+| B145 | P2/P5/P6 | the pagers | the current page is not marked with `aria-current="page"`; the entries are `href="#"` dead links | mark the current page | ☐ |
+| B146 | P1 | `receipt-view.php:292-295` | an **inline `onclick`** handler in the template | move it to `receipt-view.js` | ☐ |
+| B147 | P1 | `receipts-view.php:111-133` | `role="tablist"` is on a `<ul>` whose children are `<li>` → the ARIA parent/child relation is broken | use the proper structure | ☐ |
+| B148 | P1 | `receipts-view.php:114,121,128` | `aria-selected` is hard-coded although Bootstrap manages it | let Bootstrap own it | ☐ |
+| B149 | P1 | `delivery-page.php:183` | the element carries both `rx-seg` and `dv-seg` — two styling systems on one control | one | ☐ |
+| B150 | P1 | `delivery-page.php:125,264,406` | most `<section>`s have no `aria-labelledby` | add it | ☐ |
+| B151 | P4/P5/P6/P3 | the list pages | the stat tiles carry `aria-pressed="false"` in the markup although the default state is on → wrong before JS runs | set the correct initial state | ☐ |
+| B152 | P2 | `documents-view.php:373-375` | the "Ukryte karty" modal shows **three footer buttons** at once (two look primary) | one primary action | ☐ |
+| B153 | P2 | `documents-view.js:1352-1384` | the `?closed=` alert says "Zamówienie … anulowano" even when the closed document was an **RFQ** | make it type-aware | ☐ |
+| B154 | P2 | `rfq-convert-modal.php:51` + `documents-view.php:394` | the shared modal has **no CSS on P2** (`.dx-modal` exists only in the Admin tree) → it looks different on the two pages | ship the CSS with the widget | ☐ |
+| B155 | P3 | `cart-view.php:1734-1739` | the "+" button carries `role="tab"` although it is an **action** | fix the role | ☐ |
+| B156 | P3 | `cart-view.php:383-396` vs `cart-view.js:1485-1487` | one table emits `scope="col"`, the other does not — two conventions on one page | unify | ☐ |
+| B157 | P3 | `cart-view.php:733`, `cart-view.php:637` | `role="alert"` on one box, but the search-status counter has no live-region role | unify | ☐ |
+| B158 | P3 | `cart-view.php:21,266,314,338,356,359,366,378,403,415,424,437,444,484,503,530,533,544,564,571,598,615,637,661` | **20 inline `style="display:none"`** (18 of them) — avoidable; the page already uses `d-none`/`d-flex` elsewhere | use the classes | ☐ |
+| B159 | P2/P5/P6/P3 | the list pages | 6 inline `style="width:…"` skeleton spans / inline column widths | move to CSS | ☐ |
+| B160 | P4 | `edit/vendor-edit-view.php:879,979-981,1110,1115` | 5 inline styles (margin + 4 column widths) | move to CSS | ☐ |
+| B161 | P7 | `email-drafts-view.php:371-379`, `email-draft-edit-view.php:157,523,568-570` | 8 inline styles (column widths, letter-spacing) | move to CSS | ☐ |
+| B162 | P7/P4/P5 | the edit views | the module has **no CSS file** — 426 lines of inline `<style>` live in the two PHP views | extract to CSS | ☐ |
+| B163 | P4 | `vendors-ui.css:118-137` | a **byte-identical** `@media (max-width: 575.98px)` block, duplicated | remove one | ☐ |
+| B164 | P6 | `vendor-parts-ui.css:50-82`, `:36` | re-implements the shared `.rx-stat-group*` block that already exists in `receipts-ui.css:1419-1448` | use the shared block | ☐ |
+| B165 | P3 | `purchases.css:39-46` vs `cart-ui.css:144-145`; `documents-ui.css:35-55` vs `cart-ui.css:105-120` | `.packages-uneven` and the RFQ/PO tag block are duplicated (the copy has a drifted `min-width`) | one definition | ☐ |
+| B166 | P4 | `vendors-ui.css` / `vendor-edit-ui.css` | `.vx-sep` and `.vxe-vp-sep` are used in the markup but **have no CSS rule** | define or remove | ☐ |
+| B167 | P4 | `vendors-view.js:481` | `setBusy()` toggles `is-spinning` but **no `.is-spinning` rule exists** → the refresh icon never spins | add the rule | ☐ |
+| B168 | P5 | `producers-view.php:83,104` | `prx-stat-group--status` / `--gaps` modifier classes have **no CSS rule** | define or remove | ☐ |
+| B169 | P5 | `producer-edit-view.php:455` | `id="prVpCollapse"` is referenced nowhere | remove | ☐ |
+| B170 | P5 | `producer-edit-view.php:91-97` | `pr_fmt_qty()` returns an **already-escaped** string in one branch and a raw one in the other, and the caller escapes again | one escaping contract | ☐ |
+| B171 | P5 | `producer-edit-view.php:514` + `:482` | a `const`-style local (`$COMMENT_TRUNCATE_AT`) is reassigned on every loop iteration | hoist it | ☐ |
+| B172 | P5 | `producer-edit-view.php:483` vs `:73` | `$isActive` shadows the meaning of `$producerIsActive` | rename | ☐ |
+| B173 | P4 | `edit/vendor-edit-view.php:937,943` vs `:550,556` | two sibling forms use the same radio `name="isActive"` — a footgun (correct today, fragile tomorrow) | namespace the names | ☐ |
+| B174 | P4 | `edit/vendor-edit-view.php:995-1005` | every supplier row embeds a **full JSON copy** of the row in `data-supplier-json`, duplicating the rendered cells | pass an id instead | ☐ |
+| B175 | P4 | `edit/vendor-edit-view.php:989-990` | the inactive badge is **red** here, while the list deliberately uses **neutral grey** ("never red" per the code comment) | one semantic | ☐ |
+| B176 | P4 | `edit/vendor-edit-view.php:1067-1070` vs `vendor-parts-modal-list.php:74-77` | the search placeholder promises a **producer search that is not implemented** | match the behaviour | ☐ |
+| B177 | P4 | `edit/vendor-edit-view.php:200,741`; `vendors-view.php:200`; `vendors-view.js:287` | "**Lead time**" left in English in an otherwise Polish UI | translate | ☐ |
+| B178 | P4 | `vendor-list.php:87` vs `vendor-parts-modal-list.php` | the page size is returned as `itemsPerPage` in one endpoint and `per_page` in the other | one key | ☐ |
+| B179 | P5 | `producer-list.php:48` vs `class-producerrepository.php:176` | the page size is hard-coded to 10 while the repository's default is 25 | one source | ☐ |
+| B180 | P5 | `producer-list.php:41-43` vs `producers-view.js:55` | the server's `status` fallback is `all` while the page's default is `active` | align | ☐ |
+| B181 | P6 | `vendor-parts-view.js:49,166-170` vs `class-vendorpartrepository.php:252-255` | one boolean travels in **3 representations** (`'all'` → `'true'/'false'/null` → `bool`) | one representation | ☐ |
+| B182 | P6 | `vp-list.php:56-74` vs `:56` | the response mixes camelCase entity keys with a snake_case POST contract | unify | ☐ |
+| B183 | P6 | `vendor-parts-view.php:60`, `vendor-part-edit-view.php:148` | the URLs are built as `'http://' . BASEURL` → an **http downgrade** on an HTTPS deployment | relative URLs | ☐ |
+| B184 | P6 | `vendor-parts-view.js:46-47`, `vendor-part-edit-view.js:99`, `vendors-view.js:55-56`, `producers-view.js:50,53` | the JS hard-codes `/atte_ms_new` while the PHP builds the same URL from `BASEURL` → **two sources of truth** | one | ☐ |
+| B185 | P6 | `edit/vendor-part-edit-view.php:358` vs `vendor-edit-view.php:436` | `<form method="post">` without an `action` → a JS-less submit POSTs to a router URL and the input is silently discarded | add a fallback | ☐ |
+| B186 | P6 | `edit/vendor-part-edit-view.php:552` | the pack rows are emitted as **one 700-character line** → unreadable, unmergeable | one row per line | ☐ |
+| B187 | P6 | `edit/vendor-part-edit-view.php:552-563` | the pack inputs are `required` while the help text says "leave the list empty if the part is not packed" → an empty-but-present row blocks submit | reconcile | ☐ |
+| B188 | P6 | `class-vendorpart.php:7,30` + `:4` | formatting inconsistency + an unused import | tidy | ☐ |
+| B189 | P1 | `delivery-page.php:540-544`; `cart-view.php:743-745` | `window.DV_MAGAZINES` / `VENDOR_PARTS_INDEX` — page globals set from an inline `<script>` | a `data-` payload | ☐ |
+| B190 | P1 | `receipts-view.js:266-295,1450-1455,1583` | 7 module-level mutable maps of UI state outside the DOM | one state object | ☐ |
+| B191 | P1 | `delivery-page.js:43-67` | the `S` object mixes 24 unrelated concerns and is mutated from 13 sections | split | ☐ |
+| B192 | P1 | `delivery-page.js:57-65,292,652-655` | 4 independent "is something in flight" flags + a promise chain, with no documented ownership | one writer per flag | ☐ |
+| B193 | P2/P3 | the list JS | 19 / ~30 loose module-level `let`s, no single page state object | one state object | ☐ |
+| B194 | P2 | `documents-view.js:1204`, `:1225` | the code uses `.dx-toolbar` as a JS hook — **no CSS rule defines it** anywhere | define it or use a stable id | ☐ |
+| B195 | P2 | `documents-view.js:382-383` + `documents-ui.css:213` | the "hidden tiles" button is hidden **three** ways (`d-none` + the `hidden` property + `display:none !important`) | one | ☐ |
+| B196 | P2 | `documents-view.js:685` vs `:1376` | `setAlert` is used unguarded in one place and guarded in another | guard everywhere | ☐ |
+| B197 | P3 | `cart-view.js:1303` | the shop-URL flow opens `about:blank` **before** the AJAX call; if the user cancels, the blank tab stays open | close it on cancel | ☐ |
+| B198 | P3 | `cart-view.js:29-35`, `:42-55` + ~15 loose `let`s | 2 competing top-level state objects plus state outside both | one state object | ☐ |
+| B199 | P3 | `cart-view.js:58-118` | ~60 DOM refs are `let` but never reassigned → `const` per the project rule | `const` | ☐ |
+| B200 | P3 | `cart-view.js:1-24` | the header docblock describes a picker that is now a hidden `<select>` | rewrite | ☐ |
+| B201 | P3 | `cart-view.js:402` vs the sibling pages | `formatQty`/`formatPrice`/`escapeHtml` vs `fmtQty`/`fmtPrice`/`esc` elsewhere | one naming family | ☐ |
+| B202 | P4 | `vendor-list.php:23-27` | `filterBool()` is a **global** function name in a directly-served file (collision risk) | prefix or privatise | ☐ |
+| B203 | P4 | `vendors-view.js:505` | `listXhr` is never nulled after completion → the next `abort()` aborts a finished request | null it | ☐ |
+| B204 | P4 | `vendors-view.js:500` | `setAlert('', null)` clears the alert only **by accident** of the `!message` check | use the documented empty-string form | ☐ |
+| B205 | P4 | `edit/vendor-edit-view.js:885-889` | the vendor-parts `.fail` handler **drops the server payload** entirely | surface it | ☐ |
+| B206 | P1 | `receipts-view.js:221-224` + `:1660` | an already-escaped message is passed to `showAlert`, which injects it as HTML → correct only by accident | one escaping contract | ☐ |
+| B207 | P7 | `email-draft-edit-view.js:312` vs `email-draft-edit-view.php:163` | the JS counts with `String.length` (UTF-16) and the server with `mb_strlen` → they disagree | one rule | ☐ |
+| B208 | P7 | `email-draft-edit-view.js:34-35`, `:157-161` | the rationale cites `refreshMailtoHref()`, which **no longer exists** | remove | ☐ |
+| B209 | P7 | `email-draft-edit-view.js:5-39` | the docblock numbers "Pięć spraw" as 1, 2, **5**, 3, 4 | renumber | ☐ |
+| B210 | P7 | `email-draft-edit-view.php:568-570` + `email-draft-edit-view.js:139` | the sample document number `RFQ/2026/0001` is hard-coded in **two** places | one fixture | ☐ |
+| B211 | P7 | `email-draft-edit-view.php:546` vs `items-format.js:315-325` | the editor's preview substitutes an HTML table, but the real mail carries a `<<<ATTE_ITEMS_TABLE>>>` marker — the preview is **not** what lands in the mail | align | ☐ |
+| B212 | shared | 12 files | `esc()` implemented 12 times, with 2 different implementations | one shared helper | ☐ |
+| B213 | shared | `documents-send-ajax-load.php:165-229` vs `documents-table.php:285-342` | the value-breakdown query is duplicated and the copy **says so in a comment** | one | ☐ |
+| B214 | shared | `class-deliverymatcher.php:302` vs `delivery-common.php:133` vs `receipts-queue.php:119` vs `delivery-vendors.php:26` | the "open PO items" query exists **4×** — one is a verbatim copy of the matcher's | one | ☐ |
+| B215 | shared | 5 locations | the pack-size `GROUP_CONCAT` query exists **5×** | one | ☐ |
+| B216 | shared | 4 locations | the pack-list normalisation exists **4×** | one | ☐ |
+| B217 | shared | 19 sites / 6 files | the comma-decimal parse exists 19 times | one helper | ☐ |
+| B218 | shared | 4 repositories | `buildSearchWhere()` + `count()` + `search()` are copy-pasted per repository | one base | ☐ |
+| B219 | shared | 3 repositories | `normaliseDate()` exists 3× with 3 variants | one | ☐ |
+| B220 | shared | 2 repositories | `normaliseVendorReference()` exists 2×, byte-identical | one | ☐ |
+| B221 | shared | `class-emaildraftrepository.php:28-30,148-150,195-197,288-290` | the `is_default_rfq/is_default_po` JOIN block is repeated 4× | one | ☐ |
+| B222 | shared | `receipt-get.php:28,52`, `receipt-view.php:65,76`, `class-orderreceiptrepository.php:21-33` | the receipt header/item JOIN exists 3× | one | ☐ |
+| B223 | shared | `document-item-{add,update,delete,merge}.php` (6 sites / 4 files) | the `$type === 'po' ? … : …` table mapping is repeated | one helper | ☐ |
+| B224 | shared | 4 files | the doc-state guard block is repeated | one helper | ☐ |
+| B225 | shared | `documents-send.js:1432` vs `email-draft-edit-view.js:115` | the template substitution is implemented twice | one | ☐ |
+| B226 | shared | `documents-send.js:2946-2960` vs `email-draft-edit-view.js:186-205` | `insertAtCursor` is implemented twice (the wizard calls the editor's a "bliźniak") | one | ☐ |
+| B227 | shared | `cart-view.js:413-416` vs `:2978` | the pack-divisibility rule is implemented twice with **different epsilons** | one | ☐ |
+| B228 | shared | 36 files / 3 shapes | the auth+method gate boilerplate is written 36 times in 3 different shapes | one helper | ☐ |
+| B229 | shared | P4/P5/P6 list pages | the list-page scaffolding (`triBool`, `gatherFilters`, `renderStats`, `renderPagination`, `skeletonHtml`, …) is copied 3–4× | one base module | ☐ |
+| B230 | shared | the module | 3 JSON key conventions coexist (camelCase / snake_case / mixed within one payload) | one, migrated consumer-by-consumer | ☐ |
+| B231 | shared | the module | 3 error-code conventions coexist (403/405, 200+`success:false`, bare `{error}`) | one | ☐ |
+| B232 | shared | the module | `nosniff` is sent by some endpoints and not others | one | ☐ |
+| B233 | shared | `close-po.js:57-60` vs the sibling files | `ROOT_DIR` / `COMPONENTS_PATH` are declared as `const` **shadowing** the same-named globals | one source | ☐ |
+| B234 | shared | `close-po.js:57-60`, `receipts-view.js:32`, `delivery-page.js:19-20` | 3 different fallbacks for `COMPONENTS_PATH`, one hard-coding the magic path | one | ☐ |
+| B235 | shared | the module | the file names mix `documents-*` / `document-*` / `vendor-supplier-*` / `rfq-convert*` prefixes; `documents-table.php` is an endpoint named like a partial | one naming scheme | ☐ |
+
+### 7.5 Summary
+
+| Severity | Count |
+|----------|-------|
+| S1 | 21 |
+| S2 | 57 |
+| S3 | 50 |
+| S4 | 109 |
+| **Total** | **235** |
+
+Roughly a third of the S3+S4 items are dead code and duplication rather than
+user-visible defects — they belong to the structural reformat (§3, §4.4), not to
+a separate bug-fix pass.
 
 ---
 
-## 8. Open questions
+## 8. Progress log
+
+| Date | Page | Change | Files touched | Verified by | Commit |
+|------|------|--------|---------------|-------------|--------|
+| 2026-11-30 | — | Recon pass over all 7 pages + the shared layer; plan filled in | `docs/procurement/REFORMAT_PLAN.md` | — | `11056ec` |
+| 2026-11-30 | — | Bug register added (235 findings, §7) | `docs/procurement/REFORMAT_PLAN.md` | — | this commit |
+
+---
+
+## 9. Open questions
 
 1.
 2.
