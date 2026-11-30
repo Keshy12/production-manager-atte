@@ -1166,6 +1166,7 @@ a separate bug-fix pass.
 | 2026-11-30 | — | Recon pass over all 7 pages + the shared layer; plan filled in | `docs/procurement/REFORMAT_PLAN.md` | — | `11056ec` |
 | 2026-11-30 | — | Bug register added (235 findings, §7) | `docs/procurement/REFORMAT_PLAN.md` | — | this commit |
 | 2026-11-30 | P5 | Producers page: shared helper modules, repository + endpoint fixes, list page, edit page split into partials, docs | `Admin/Purchase/_shared/**`, `Admin/Purchase/Producers/**`, `class-producerrepository.php`, `class-producer.php`, `index.php`, `docs/code/**` | `php -l` (12 files), grep checks (0 `var`, 0 inline `style`, 1 `echo`+`exit` per path, 0 SQL), CLI repository smoke test (ROLLBACK), HTTP POST unauth → 403 JSON, CLI render of all three view modes | `7637992` … `1ff50cd` |
+| 2026-11-30 | P5 | Fix: `.bind(this)` w handlerach delegowanych listy gasił wszystkie przyciski poza „Odśwież" (regresja z refaktoru) — zweryfikowane w jsdom | `Admin/Purchase/Producers/producers-view.js` | jsdom: kafelek / segment / pager / menu stron / wyszukiwarka / odświeżanie | `19d7944` |
 
 ---
 
