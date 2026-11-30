@@ -8,6 +8,22 @@ if (!isset($_SESSION['isAdmin']) || $_SESSION['isAdmin'] !== true) {
     header('Location: http://' . BASEURL . '/unauthorized');
     exit;
 }
+
+// Target Google Sheets tab for each export button (spreadsheet + tab gid).
+// Keep in sync with $spreadsheetId / $sheetName in the matching src/cron/*-gs-upload.php script.
+$gsSheetLinks = [
+    'warehouse'  => ['https://docs.google.com/spreadsheets/d/1rV1rbLXDdsOxT49sgJNm1Aicldg8ZvBdQo9yaX314QI/edit#gid=1854277121', 'ds_php_mag'],
+    'bomFlatTht' => ['https://docs.google.com/spreadsheets/d/1dVUCdqrqaMKBEN_ol75SjiFODKelDKX0fqRaO94_ydM/edit#gid=973663408', 'ds_php_bom_flat_tht'],
+    'bomFlatSku' => ['https://docs.google.com/spreadsheets/d/1dVUCdqrqaMKBEN_ol75SjiFODKelDKX0fqRaO94_ydM/edit#gid=714121295', 'ds_php_bom_flat_sku'],
+    'bomCountSmd'=> ['https://docs.google.com/spreadsheets/d/1dVUCdqrqaMKBEN_ol75SjiFODKelDKX0fqRaO94_ydM/edit#gid=1353250007', 'ds_php_bom_count_smd'],
+    'comparison' => ['https://docs.google.com/spreadsheets/d/1dVUCdqrqaMKBEN_ol75SjiFODKelDKX0fqRaO94_ydM/edit#gid=2082300254', 'ds_php_sku_quantity'],
+];
+
+$gsSheetLink = function ($key) use ($gsSheetLinks) {
+    [$url, $tab] = $gsSheetLinks[$key];
+    return '<a class="btn btn-sm btn-outline-secondary flex-grow-0" href="' . htmlspecialchars($url) . '" target="_blank" rel="noopener"'
+        . ' title="Otwórz arkusz ' . htmlspecialchars($tab) . '"><i class="bi bi-box-arrow-up-right"></i></a>';
+};
 ?>
 <style>
     #sheetsTabs .separator .nav-link {
@@ -49,9 +65,12 @@ if (!isset($_SESSION['isAdmin']) || $_SESSION['isAdmin'] !== true) {
                             <div class="card h-100">
                                 <div class="card-body">
                                     <h6 class="card-title">Magazyn</h6>
-                                    <button class="btn btn-sm btn-primary btn-block mb-2" id="sendWarehousesToGS">
-                                        <i class="bi bi-box mr-1"></i>Wyślij Stan Magazynowy
-                                    </button>
+                                    <div class="btn-group d-flex mb-2" role="group">
+                                        <button class="btn btn-sm btn-primary flex-grow-1" id="sendWarehousesToGS">
+                                            <i class="bi bi-box mr-1"></i>Wyślij Stan Magazynowy
+                                        </button>
+                                        <?= $gsSheetLink('warehouse') ?>
+                                    </div>
                                     <small class="text-muted">
                                         <i class="bi bi-clock mr-1"></i>Ostatnia aktualizacja:
                                         <br><b><span id="GSWarehouseDate">Brak danych</span></b>
@@ -64,15 +83,24 @@ if (!isset($_SESSION['isAdmin']) || $_SESSION['isAdmin'] !== true) {
                             <div class="card h-100">
                                 <div class="card-body">
                                     <h6 class="card-title">BOM</h6>
-                                    <button class="btn btn-sm btn-primary btn-block mb-2" id="sendBomFlatToGS">
-                                        <i class="bi bi-file-earmark-text mr-1"></i>BOM_FLAT
-                                    </button>
-                                    <button class="btn btn-sm btn-primary btn-block mb-2" id="sendBomFlatSkuToGS">
-                                        <i class="bi bi-upc mr-1"></i>BOM_FLAT_SKU
-                                    </button>
-                                    <button class="btn btn-sm btn-primary btn-block mb-2" id="sendBomCountSmdToGS">
-                                        <i class="bi bi-hash mr-1"></i>BOM_COUNT_SMD
-                                    </button>
+                                    <div class="btn-group d-flex mb-2" role="group">
+                                        <button class="btn btn-sm btn-primary flex-grow-1" id="sendBomFlatToGS">
+                                            <i class="bi bi-file-earmark-text mr-1"></i>BOM_FLAT
+                                        </button>
+                                        <?= $gsSheetLink('bomFlatTht') ?>
+                                    </div>
+                                    <div class="btn-group d-flex mb-2" role="group">
+                                        <button class="btn btn-sm btn-primary flex-grow-1" id="sendBomFlatSkuToGS">
+                                            <i class="bi bi-upc mr-1"></i>BOM_FLAT_SKU
+                                        </button>
+                                        <?= $gsSheetLink('bomFlatSku') ?>
+                                    </div>
+                                    <div class="btn-group d-flex mb-2" role="group">
+                                        <button class="btn btn-sm btn-primary flex-grow-1" id="sendBomCountSmdToGS">
+                                            <i class="bi bi-hash mr-1"></i>BOM_COUNT_SMD
+                                        </button>
+                                        <?= $gsSheetLink('bomCountSmd') ?>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -81,9 +109,12 @@ if (!isset($_SESSION['isAdmin']) || $_SESSION['isAdmin'] !== true) {
                             <div class="card h-100">
                                 <div class="card-body">
                                     <h6 class="card-title">Analiza</h6>
-                                    <button class="btn btn-sm btn-info btn-block mb-2" id="sendWarehouseComparisonToGS">
-                                        <i class="bi bi-bar-chart mr-1"></i>Porównanie Stanów
-                                    </button>
+                                    <div class="btn-group d-flex mb-2" role="group">
+                                        <button class="btn btn-sm btn-info flex-grow-1" id="sendWarehouseComparisonToGS">
+                                            <i class="bi bi-bar-chart mr-1"></i>Porównanie Stanów
+                                        </button>
+                                        <?= $gsSheetLink('comparison') ?>
+                                    </div>
                                     <small class="text-muted">
                                         Analiza różnic między systemami
                                     </small>
