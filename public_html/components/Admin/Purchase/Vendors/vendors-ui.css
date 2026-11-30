@@ -125,16 +125,6 @@
         line-height: 1.25;
     }
 }
-@media (max-width: 575.98px) {
-    .vx-page .vx-stats { gap: .75rem; }
-    .vx-page .vx-stats .rx-stat { padding: .6rem .6rem .5rem .7rem; }
-    .vx-page .vx-stats .rx-stat-value { font-size: 1.35rem; }
-    /* Wąski kafelek: długa etykieta zawija się zamiast ucinać. */
-    .vx-page .vx-stats .rx-stat-label {
-        white-space: normal;
-        line-height: 1.25;
-    }
-}
 
 
 /* ---- Pasek filtrów -------------------------------------------------- */
@@ -193,14 +183,16 @@
     100% { background-position: 150% 0; }
 }
 
-.vx-page .vx-empty-actions {
+/* Pusty stan / błąd — akcje pod tekstem (klasa .prx-empty-actions
+   z _shared/purchase-helpers.js). */
+.vx-page .prx-empty-actions {
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
     gap: .5rem;
     margin-top: 1.1rem;
 }
-.vx-page .vx-empty-actions .btn { margin-top: 0; }
+.vx-page .prx-empty-actions .btn { margin-top: 0; }
 
 
 /* ---- Tabela dostawców ----------------------------------------------- */
@@ -209,7 +201,7 @@
 .vx-page #vrTable thead th.vr-col-id,
 .vx-page #vrTable tbody td.vr-col-id { width: 3.5rem; text-align: center; }
 .vx-page #vrTable thead th.vr-col-name { min-width: 15rem; }
-.vx-page #vrTable thead th.vr-col-lead { width: 6rem; text-align: center; }
+.vx-page #vrTable thead th.vr-col-lead { width: 8rem; text-align: center; }
 .vx-page #vrTable thead th.vr-col-links { width: 8.75rem; text-align: center; }
 .vx-page #vrTable thead th.vr-col-status { width: 7.5rem; text-align: center; }
 .vx-page #vrTable thead th.vr-col-actions { width: 4.5rem; text-align: center; }
@@ -305,3 +297,12 @@
 
 /* Szkielety pierwszego wczytania. */
 .vx-page .vx-skel-row td { height: 4.1rem; }
+/* Szerokości szkieletów są w CSS, nigdy w atrybutach style — ten sam
+   układ co wiersza, którego szkielet zastępuje. */
+.vx-page .vx-skel--id      { width: 1.5rem; margin: 0 auto; }
+.vx-page .vx-skel--name    { width: 55%; }
+.vx-page .vx-skel--sub     { width: 35%; }
+.vx-page .vx-skel--lead    { width: 3.5rem; margin: 0 auto; }
+.vx-page .vx-skel--links   { width: 4rem; margin: 0 auto; }
+.vx-page .vx-skel--status  { width: 4.5rem; margin: 0 auto; }
+.vx-page .vx-skel--actions { width: 2rem; margin: 0 auto; }
