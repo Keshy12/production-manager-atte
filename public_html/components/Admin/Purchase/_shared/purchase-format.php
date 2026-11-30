@@ -159,7 +159,10 @@ if (!function_exists('prx_card_summary')) {
         foreach ($items as $item) {
             $label = (string)($item['label'] ?? '');
             $kind  = (string)($item['kind'] ?? 'value');
-            $value = trim((string)($item['value'] ?? ''));
+            // Wartość trafia do jednej linijki — spięcie białych znaków
+            // jest tu identyczne jak w `summaryOneLine()` po stronie JS
+            // (oba wyniki mają być bajt w bajt takie same).
+            $value = prx_summary_one_line($item['value'] ?? '');
 
             if ($kind === 'status') {
                 $on = ($value === '1' || $value === 'true');

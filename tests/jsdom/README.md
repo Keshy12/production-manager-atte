@@ -39,7 +39,14 @@ katalogu podanego argumentem.
 npm i --no-save jsdom
 node tests/jsdom/p4-list.js
 node tests/jsdom/p4-edit.js
+node tests/jsdom/p4-summary-parity.js
 ```
+
+`p4-summary-parity.js` porównuje podsumowanie zwiniętej karty liczone
+po stronie PHP (`prx_card_summary()`) z tym samym liczonym w JS
+(`PurchaseUI.cardSummary()`) — oba wyniki muszą być bajt w bajt takie
+same, bo PHP rysuje kartę przy pierwszym malowaniu, a JS odświeża ją
+po każdej zmianie pola.
 
 Wymagają jQuery 3.6 — umieść `jquery.min.js` w `tests/jsdom/` (ściągnij
 z <https://code.jquery.com/jquery-3.6.0.min.js>) albo podaj ścieżkę w
