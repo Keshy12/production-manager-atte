@@ -119,7 +119,7 @@ try {
         $smd = $countSmd('sku', $device['id'], 1.0);
         if ($smd['total'] <= 0) continue; // SKU without SMD boards is not listed
 
-        // Type breakdown: "NAME (qty)" per distinct SMD, sorted by quantity desc
+        // Type breakdown: one SMD type per line, sorted by quantity desc
         arsort($smd['types']);
         $types = [];
         foreach ($smd['types'] as $smdId => $qty) {
@@ -131,7 +131,7 @@ try {
             $device['name'],
             round($smd['total'], 4),
             count($smd['types']),
-            implode(', ', $types)
+            implode("\n", $types)
         ];
     }
 
@@ -139,7 +139,8 @@ try {
     $spreadsheetId = '1dVUCdqrqaMKBEN_ol75SjiFODKelDKX0fqRaO94_ydM';
     $sheetName = 'ds_php_bom_count_smd';
 
-    if ($googleSheets->writeToSheet($spreadsheetId, $sheetName, '', $result)) {
+    // RAW keeps the "\n" separators inside the "Typy SMD" cell as in-cell line breaks
+    if ($googleSheets->writeToSheet($spreadsheetId, $sheetName, '', $result, 'RAW')) {
         echo "Successfully updated Google Sheet.\n";
     } else {
         throw new Exception("Failed to write data to Google Sheets");

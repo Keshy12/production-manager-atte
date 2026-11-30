@@ -88,16 +88,19 @@ class GoogleSheets
     * @param string $sheetName
     * @param string $range syntax X:Y
     * @param array $values to insert
+    * @param string $valueInputOption 'USER_ENTERED' (default) or 'RAW'.
+    *        Use 'RAW' to keep literal "\n" as in-cell line breaks instead of
+    *        letting Sheets interpret the value as user input.
     * @return int|bool Number of written cells, or false on failure.
     */
-    function writeToSheet($spreadsheetId = '',$sheetName = '', $range = '', $values = []) {
+    function writeToSheet($spreadsheetId = '',$sheetName = '', $range = '', $values = [], $valueInputOption = 'USER_ENTERED') {
         try {
             $bodyClear = new \Google_Service_Sheets_ClearValuesRequest();
             $body = new \Google_Service_Sheets_ValueRange([
                 'values' => $values
             ]);
             $params = [
-                'valueInputOption' => 'USER_ENTERED'
+                'valueInputOption' => $valueInputOption
             ];
             $range = empty($range) ? $range : "!".$range;
             $result = $this->service->spreadsheets_values->clear($spreadsheetId, $sheetName.$range, $bodyClear);
@@ -110,7 +113,7 @@ class GoogleSheets
                 $arr_token = (array) $OAuth->get_access_token();
                 $client = $this -> getClient($arr_token);
                 $this -> service = new \Google_Service_Sheets($client);
-                return $this -> writeToSheet($spreadsheetId, $sheetName, $range, $values);
+                return $this -> writeToSheet($spreadsheetId, $sheetName, $range, $values, $valueInputOption);
             } else {
                 print_r($e->getMessage());
                 return false;
