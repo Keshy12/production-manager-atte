@@ -446,43 +446,50 @@ Filled in once, applied to every page.
 
 | View | URL / trigger | Files involved | Problems seen | Wanted result | Priority | Status |
 |------|---------------|----------------|---------------|---------------|----------|--------|
-| Vendors list | `/admin/purchase/vendors` | `vendors-view.php`, `vendors-view.js`, `vendors-ui.css`, `vendor-list.php` | hard-coded `/atte_ms_new` URLs break on non-default port; dead flash block; unused stats query; duplicated `@media`; "Aktywne/Nieaktywne" grammar | URLs from `COMPONENTS_PATH`/`BASEURL`; dead code removed; grammar fixed | High | ☐ |
-| Vendor edit | `/admin/purchase/vendors/edit?id=N` | `edit/vendor-edit-view.php`, `edit/vendor-edit-view.js`, `edit/vendor-edit-ui.css`, `edit/vendor-edit-save.php` | 1137-line monolith; 5 ready blocks; card summary format duplicated PHP↔JS (must stay byte-identical) | split into partials + 4 JS modules; single source of truth for summaries | High | ☐ |
-| Contact persons (suppliers) | inside edit modal | `supplier-add.php`, `supplier-update.php`, `supplier-toggle-active.php` | full page reload after every mutation discards unsaved vendor-form changes; English repository errors shown to user | AJAX in-place update; Polish error messages | High | ☐ |
-| Vendor-parts modal | inside edit modal | `edit/vendor-parts-modal-list.php` | leaks PDO text; `per_page` key inconsistent; UI placeholder promises a producer search that does not exist | consistent contract; placeholder matches behaviour | Medium | ☐ |
+| Vendors list | `/admin/purchase/vendors` | `vendors-view.php`, `vendors-view.js`, `vendors-ui.css`, `vendor-list.php` | hard-coded `/atte_ms_new` URLs break on non-default port; dead flash block; unused stats query; duplicated `@media`; "Aktywne/Nieaktywne" grammar | URLs from `COMPONENTS_PATH`/`BASEURL`; dead code removed; grammar fixed | High | ☑ done (adresy z serwera `data-add-url`/`data-edit-url` + adres własnego skryptu; wspólne helpery z `_shared/`; brak `?updated/?created`; „Aktywni/Nieaktywni"; „Czas dostawy") |
+| Vendor edit | `/admin/purchase/vendors/edit?id=N` | `edit/vendor-edit-view.php`, `edit/vendor-edit-view.js`, `edit/vendor-edit-ui.css`, `edit/vendor-edit-save.php` | 1137-line monolith; 5 ready blocks; card summary format duplicated PHP↔JS (must stay byte-identical) | split into partials + 4 JS modules; single source of truth for summaries | High | ☑ done (shell + `partials/` ×5 + 4 moduły JS; `prx_card_summary()` / `PurchaseUI.cardSummary()` jako jedno źródło formatu) |
+| Contact persons (suppliers) | inside edit modal | `supplier-add.php`, `supplier-update.php`, `supplier-toggle-active.php` | full page reload after every mutation discards unsaved vendor-form changes; English repository errors shown to user | AJAX in-place update; Polish error messages | High | ☑ done (nowy `supplier-list.php`; lista odświeża się w miejscu — strona się nie przeładowuje) |
+| Vendor-parts modal | inside edit modal | `edit/vendor-parts-modal-list.php` | leaks PDO text; `per_page` key inconsistent; UI placeholder promises a producer search that does not exist | consistent contract; placeholder matches behaviour | Medium | ☑ done (brak wycieku PDO; `itemsPerPage`; placeholder zgodny z zachowaniem — nazwa części jest szukana przez `searchAlsoPartName`, a producent przez `p.name`) |
 
 #### P4.3 Work items (fill in)
 
 | # | Area | Task | Est. | Depends on | Status |
 |---|------|------|-----|-------------|--------|
-| 4.1 | Dead code | Delete `vendor-part-toggle-active.php` (orphan) and `edit/table-row-template.php` (comment-only) | S | — | ☐ |
-| 4.2 | Security | Stop leaking PDO/SQLSTATE to the client in `vendor-edit-save.php` + `vendor-parts-modal-list.php`; log server-side | S | — | ☐ |
-| 4.3 | Contract | Add missing trailing `exit;` to `vendor-edit-save.php`; add `X-Content-Type-Options: nosniff` to all 6 endpoints | S | — | ☐ |
-| 4.4 | i18n | Translate repository exceptions to Polish in all endpoints (currently English: "Vendor name cannot be empty.") | M | 4.2 | ☐ |
-| 4.5 | Bug | Honour `isActive` on vendor CREATE (currently hard-coded active in `class-vendorrepository.php:95`) | S | — | ☐ |
-| 4.6 | Bug | Wrap `update()` + `toggleActive()` in one transaction | S | 4.5 | ☐ |
-| 4.7 | Validation | Validate `vendor_id > 0`, non-empty `name`, email format in supplier endpoints | S | — | ☐ |
-| 4.8 | URLs | Replace hard-coded `/atte_ms_new` in `vendors-view.js:55-56` with `COMPONENTS_PATH` / `BASEURL` | S | — | ☐ |
-| 4.9 | Dead code | Remove unused `MsaDB` (`vendors-view.php:34`), `stats['all']` (`vendor-list.php:75`), `createdAt` (`vendor-list.php:65`), `?updated/?created` flash block (`vendors-view.js:93-108`), single-use `postAjax()` | S | — | ☐ |
-| 4.10 | Structure | Split `edit/vendor-edit-view.php` into shell + partials (cards, relations modal, supplier form/table, vp block) | L | 4.1 | ☐ |
-| 4.11 | Structure | Split `edit/vendor-edit-view.js` into `vendor-form.js` / `vendor-suppliers.js` / `vendor-parts-list.js` / `vendor-modal.js`; collapse 5 ready blocks into 1 | L | 4.10 | ☐ |
-| 4.12 | Duplication | Extract shared `esc()`, skeleton-row builder, pager renderer, Polish pluralization into one shared module | M | 4.11 | ☐ |
-| 4.13 | Duplication | Single source of truth for the collapsed-card summary (PHP + JS currently duplicated and must stay byte-identical) | M | 4.10 | ☐ |
-| 4.14 | CSS | Remove duplicated `@media` block; add `.is-spinning`; move inline column widths into `vendor-edit-ui.css` | S | 4.10 | ☐ |
-| 4.15 | UX | Replace full-page reload after supplier mutations with in-place AJAX update | M | 4.11 | ☐ |
-| 4.16 | Polish | "Aktywne/Nieaktywne" → "Aktywni/Nieaktywni"; "Lead time" → Polish; unify search placeholders | S | — | ☐ |
-| 4.17 | A11y | `scope`/`caption` on tables; `aria-live` on pagers; focus return after confirm strip | S | 4.10 | ☐ |
+| 4.1 | Dead code | Delete `vendor-part-toggle-active.php` (orphan) and `edit/table-row-template.php` (comment-only) | S | — | ☑ `31de5bc` |
+| 4.2 | Security | Stop leaking PDO/SQLSTATE to the client in `vendor-edit-save.php` + `vendor-parts-modal-list.php`; log server-side | S | — | ☑ `0c60b92` |
+| 4.3 | Contract | Add missing trailing `exit;` to `vendor-edit-save.php`; add `X-Content-Type-Options: nosniff` to all 6 endpoints | S | — | ☑ `0c60b92` — 7 endpointów (6 + nowy `supplier-list.php`) |
+| 4.4 | i18n | Translate repository exceptions to Polish in all endpoints (currently English: "Vendor name cannot be empty.") | M | 4.2 | ☑ `36293ff` |
+| 4.5 | Bug | Honour `isActive` on vendor CREATE (currently hard-coded active in `class-vendorrepository.php:95`) | S | — | ☑ `36293ff` |
+| 4.6 | Bug | Wrap `update()` + `toggleActive()` in one transaction | S | 4.5 | ☑ `36293ff` — wszystkie pola w JEDNYM UPDATE, więc transakcja zbędna; `update()` zwraca `false` dla brakującego rekordu |
+| 4.7 | Validation | Validate `vendor_id > 0`, non-empty `name`, email format in supplier endpoints | S | — | ☑ `0c60b92` |
+| 4.8 | URLs | Replace hard-coded `/atte_ms_new` in `vendors-view.js:55-56` with `COMPONENTS_PATH` / `BASEURL` | S | — | ☑ `31de5bc` |
+| 4.9 | Dead code | Remove unused `MsaDB` (`vendors-view.php:34`), `stats['all']` (`vendor-list.php:75`), `createdAt` (`vendor-list.php:65`), `?updated/?created` flash block (`vendors-view.js:93-108`), single-use `postAjax()` | S | — | ☑ `31de5bc` — `postAjax()` został jako metoda obiektu strony (używana przez wszystkie zapytania listy) |
+| 4.10 | Structure | Split `edit/vendor-edit-view.php` into shell + partials (cards, relations modal, supplier form/table, vp block) | L | 4.1 | ☑ `056deed` |
+| 4.11 | Structure | Split `edit/vendor-edit-view.js` into `vendor-form.js` / `vendor-suppliers.js` / `vendor-parts-list.js` / `vendor-modal.js`; collapse 5 ready blocks into 1 | L | 4.10 | ☑ `056deed` — bootstrap `window.VendorsEdit` + 4 moduły, każdy z jednym `init()` |
+| 4.12 | Duplication | Extract shared `esc()`, skeleton-row builder, pager renderer, Polish pluralization into one shared module | M | 4.11 | ☑ `31de5bc` + `056deed` — `_shared/purchase-helpers.js` |
+| 4.13 | Duplication | Single source of truth for the collapsed-card summary (PHP + JS currently duplicated and must stay byte-identical) | M | 4.10 | ◐ `056deed` — obie strony używają wspólnego helpera (`prx_card_summary()` / `PurchaseUI.cardSummary()`) z tą samą listą elementów; pełne scalenie w jedno źródło wymaga renderowania podsumowań po stronie serwera — jak w P5 5.15 |
+| 4.14 | CSS | Remove duplicated `@media` block; add `.is-spinning`; move inline column widths into `vendor-edit-ui.css` | S | 4.10 | ☑ `31de5bc` + `056deed` — `.is-spinning` ma już regułę w `receipts-ui.css:389`, więc ikona się kręci; szerokości szkieletów i kolumn przeniesione do CSS |
+| 4.15 | UX | Replace full-page reload after supplier mutations with in-place AJAX update | M | 4.11 | ☑ `056deed` — nowy `supplier-list.php`; liczniki aktualizowane w miejscu |
+| 4.16 | Polish | "Aktywne/Nieaktywne" → "Aktywni/Nieaktywni"; "Lead time" → Polish; unify search placeholders | S | — | ☑ `31de5bc` + `056deed` — „Czas dostawy" w nagłówku kolumny, etykiecie pola i podsumowaniu karty |
+| 4.17 | A11y | `scope`/`caption` on tables; `aria-live` on pagers; focus return after confirm strip | S | 4.10 | ☑ `31de5bc` + `056deed` — `scope`/`caption` na 4 tabelach, `aria-live` na hostach alertów i podsumowaniach, fokus wraca do przycisku po zamknięciu modalu |
 
 #### P4.4 Verification (fill in)
 
 | Check | Command / manual step | Result | Date |
 |-------|------------------------|--------|------|
-| Syntax | `php -l` on each touched file | | |
-| Endpoints | 6 endpoints → expected JSON; GET → 405; non-admin → 403 | | |
-| UI smoke | list → filter → search → paginate → edit → add contact → toggle → vendor-parts modal | | |
-| Regression | vendor data unchanged after save; `isActive` honoured on create | | |
-| Port test | page served on a non-default port → list/edit links still work | | |
-| No-JS | form must not POST to a dead URL | | |
+| Syntax | `php -l` on each touched file | OK — 16 plików PHP (widoki, partials, 7 endpointów, 2 klasy, 3 skrypty testowe) | 2026-11-30 |
+| JS syntax | `node --check` on each touched JS file | OK — 7 plików JS (6 strony + `_shared/purchase-helpers.js`) | 2026-11-30 |
+| Static checks | `grep -rn "\bvar\s" …/Vendors/` · `grep -rn 'style="' …/Vendors/` · `grep -rn "SELECT\|INSERT\|UPDATE\|DELETE" …/Vendors/` | OK — 0 `var`, 0 inline `style` (2 trafienia to `data-style="rx-picker-btn"` dla bootstrap-select), 0 zapytań SQL w komponentach (trafienia w komentarzach) | 2026-11-30 |
+| Repository | CLI (`php tests/p4-smoke.php`): `create()` z `isActive=false` → `update()` → `update()` na nieistniejącym id → osoby kontaktowe `create()`/`update()` (wszystko w transakcji, `ROLLBACK`) | OK — `isActive=0` zapisany, `update()` na brakującym id → `false`, `update()` osoby na brakującym id → `false` | 2026-11-30 |
+| Endpoints | POST bez sesji admina → 7 endpointów P4 | OK — `403` + `{"success":false,"error":"Brak uprawnień"}`, nagłówek `X-Content-Type-Options: nosniff`; **uwaga**: GET na endpoint zwraca 404 routera (reguła `.htaccess` blokuje pliki `.php` poza `index.php`), więc „GET → 405 JSON" jest nieosiągalne w obecnym `.htaccess` | 2026-11-30 |
+| JSON contract | `vendor-list.php` (rows/total/page/itemsPerPage/stats, bez `stats.all` i bez `createdAt`), `vendor-parts-modal-list.php` (`itemsPerPage`, bez `per_page`), `supplier-list.php` (rows/total) | OK | 2026-11-30 |
+| Render | CLI (`php tests/p4-smoke.php`): widok listy + karta dostawcy | OK — brak warningów PHP, oba widoki wyrenderowane | 2026-11-30 |
+| JS (jsdom) | `node tests/jsdom/p4-list.js` — kafelki, segmenty, wyszukiwarka, pager, odświeżanie, wyczyść filtry | OK — 18/18; każdy przycisk wysyła oczekiwane żądanie (to wyłapało dwa realne defekty) | 2026-11-30 |
+| JS (jsdom) | `node tests/jsdom/p4-edit.js` — podsumowania kart, przycisk zapisu, submit, alert o błędzie, osoby kontaktowe, lista artykułów | OK — 24/24 | 2026-11-30 |
+| UI smoke | list → filter → search → paginate → edit → add contact → toggle → vendor-parts modal | ⛔ do wykonania w przeglądarce | — |
+| Regression | vendor data unchanged after save; `isActive` honoured on create | ⛔ do wykonania w przeglądarce (CLI: potwierdzone na poziomie repozytorium) | — |
+| Port test | page served on a non-default port → list/edit links still work | ⛔ do wykonania w przeglądarce (kod: adresy z serwera + adres endpointu z adresu skryptu) | — |
+| No-JS | form must not POST to a dead URL | ⛔ do wykonania w przeglądarce (kod: formularz ma `action`, endpoint bez JS odpowiada 303 z powrotem na kartę) | — |
 
 ---
 
@@ -829,8 +836,8 @@ reformat and each one is a self-contained diff.
 | H1 | P7 | `self::` called at global scope → **fatal error** on the email-drafts list page | B01 | S1 | **done** `371d472` |
 | H2 | P3 | `vendor-part-pack-add.php` + `vendor-part-comment.php` have **no method gate — a GET mutates data** | B02, B03 | S1 | S |
 | H3 | P2 | Deep pagination returns empty pages past ~5 and silently resets to page 1 | B21 | S1 | M |
-| H4 | P4/P5/P6 | `isActive` silently dropped on CREATE (3 pages) | B10, B11, B12 | S1 | ◐ producenci (`c95e24c`); P4/P6 do zrobienia |
-| H5 | P2/P5 | `esc()` does not escape `"` → a `title="…"` attribute can be broken out of (XSS) | B04 | S1 | ◐ P5 (`a22899f`, `escAttr` w `_shared/`); P2 do zrobienia |
+| H4 | P4/P5/P6 | `isActive` silently dropped on CREATE (3 pages) | B10, B11, B12 | S1 | ◐ producenci (`c95e24c`), dostawcy (`36293ff`); P6 do zrobienia |
+| H5 | P2/P4/P5 | `esc()` does not escape `"` → a `title="…"` attribute can be broken out of (XSS) | B04 | S1 | ◐ P5 (`a22899f`), P4 (`31de5bc`, `escAttr` w `_shared/`); P2 do zrobienia |
 
 > Everything else stays in the §7 register and is dealt with later.
 
@@ -841,8 +848,8 @@ reformat and each one is a self-contained diff.
 | 0 | — | Fill in this document (plans for every page) | ☑ done |
 | 0.5 | P2/P3/P4/P5/P7 | The 5 hotfixes above | ☐ |
 | 1 | P5 (producers) | Smallest surface (9 files, 1 repo, 1 endpoint); validates the conventions on a low-risk page | ☑ done (`7637992`…`d41ae4b`) |
-| 2 | P4 (vendors) | Same shape as P5; reuses the conventions | ☐ **następny** |
-| 3 | P7 (email-drafts) | Small, isolated; the list page has no JS at all | ☐ |
+| 2 | P4 (vendors) | Same shape as P5; reuses the conventions | ☑ done (`36293ff`…`c5c592d`) |
+| 3 | P7 (email-drafts) | Small, isolated; the list page has no JS at all | ☐ **następny** |
 | 4 | P6 (vendor-parts) | Medium; depends on producers/vendors being settled | ☐ |
 | 5 | P2 (documents) | Medium; shared domain with `Admin/Purchase/Documents` — settle the Admin tree first | ☐ |
 | 6 | P3 (cart) | Large JS file; do after conventions are proven | ☐ |
@@ -854,10 +861,11 @@ reformat and each one is a self-contained diff.
 > `_shared/purchase-helpers.js` + `_shared/purchase-format.php`, podział
 > widoku na partiali, kontrakt endpointu, `escAttr()` w atrybutach,
 > usuwanie `.bind(this)` w handlerach delegowanych (pułapka, która
-> wyłączyła wszystkie przyciski listy). Kolejna strona: **P4 (faza 2)**.
-> Do rozważenia: przed P4 wrzucić do repo harness jsdom użyty do
-> weryfikacji P5 (`node` + `jsdom`), bo złapał regresję, której nie
-> wykryły żadne statyczne sprawdzenia.
+> wyłączyła wszystkie przyciski listy). P4 (faza 2) zrobione w tych
+> samych konwencjach — plus harness, o którym była mowa: `tests/`
+> (`p4-smoke.php` + `tests/jsdom/`) wyłapał dwa realne defekty, których
+> nie wykryły `php -l`, `node --check` ani grep. Kolejna strona:
+> **P7 (faza 3)**.
 
 ---
 
@@ -903,15 +911,15 @@ Status column: `☐` = open. Tick when fixed and note the commit.
 | B02 | P3 | `vendor-part-pack-add.php`, `vendor-part-comment.php` | **no method gate** — a GET request mutates data (pack list / comment). They are POST-only only by accident of `.htaccess` | add the POST gate | ☐ |
 | B03 | P3 | `cart-active-docs.php` | **no method gate** — a GET returns the document set | add the POST gate | ☐ |
 | B04 | P5 (and every page using the same helper) | `producers-view.js:253-254,272` | `esc()` escapes `& < >` but **not `"`** → a producer name containing a quote breaks out of the `title="…"` attribute (**XSS**) | use the existing `escAttr()` (`close-po.js:29`) everywhere | ☑ `a22899f` |
-| B05 | P4 | `edit/vendor-edit-save.php:198-202`; `edit/vendor-parts-modal-list.php:156-165` | raw PDO message + SQLSTATE returned to the browser (table/column names leak) | log server-side, return a generic Polish message | ☐ |
+| B05 | P4 | `edit/vendor-edit-save.php:198-202`; `edit/vendor-parts-modal-list.php:156-165` | raw PDO message + SQLSTATE returned to the browser (table/column names leak) | log server-side, return a generic Polish message | ☐ | ☑ `0c60b92` |
 | B06 | P5 | `edit/producer-edit-save.php:111-114,118-121` | raw PDO message + SQLSTATE returned to the browser | same as B05 | ☑ `c95e24c` |
 | B07 | P6 | `edit/vendor-part-edit-save.php:216-219,223-226` | raw PDO message + SQLSTATE returned to the browser | same as B05 | ☐ |
 | B08 | P7 | `edit/email-draft-edit-save.php:188-192` | raw PDO message + SQLSTATE returned to the browser | same as B05 | ☐ |
 | B09 | P3 | `cart-create-document.php:129,166`; `vendor-shop-url.php:51` | raw exception text returned to the browser | same as B05 | ☐ |
-| B10 | P4 | `class-vendorrepository.php:95` + `edit/vendor-edit-save.php:165-178` | **`isActive` silently dropped on CREATE** — the repository hard-codes `1`; creating a vendor as "Nieaktywny" stores it active, with no error | pass `isActive` to `create()` | ☐ |
+| B10 | P4 | `class-vendorrepository.php:95` + `edit/vendor-edit-save.php:165-178` | **`isActive` silently dropped on CREATE** — the repository hard-codes `1`; creating a vendor as "Nieaktywny" stores it active, with no error | pass `isActive` to `create()` | ☐ | ☑ `36293ff` |
 | B11 | P5 | `class-producerrepository.php:58-62` + `edit/producer-edit-save.php:75` | **same `isActive` bug** for producers | pass `isActive` to `create()` | ☑ `c95e24c` |
 | B12 | P6 | `class-vendorpartrepository.php:389` + `edit/vendor-part-edit-save.php:140-149` | **same `isActive` bug** for vendor-parts | pass `isActive` to `create()` | ☐ |
-| B13 | P5/P6/P7 | `src/classes/DB/class-basedb.php:108-121` → `BaseDB::update()` | returns `$query->execute()` → **`true` even when 0 rows matched**, so updating a deleted row reports success | return the affected-row count, or check the row first | ☑ `c95e24c` — poprawione w repozytorium producentów (`update()` sprawdza rekord); `BaseDB::update()` bez zmian → P6/P7 |
+| B13 | P5/P6/P7 | `src/classes/DB/class-basedb.php:108-121` → `BaseDB::update()` | returns `$query->execute()` → **`true` even when 0 rows matched**, so updating a deleted row reports success | return the affected-row count, or check the row first | ☑ `c95e24c` — poprawione w repozytorium producentów (`update()` sprawdza rekord); `BaseDB::update()` bez zmian → P6/P7 | ☑ `c95e24c` (producenci), `36293ff` (dostawcy) — `update()` sprawdza rekord w repozytorium; `BaseDB::update()` bez zmian → P6/P7 |
 | B14 | P6 | `class-vendorpartrepository.php:351-354` vs `:391-395` | the docblock says `create()` does **not** insert packs while the code **does** → the seed pack is inserted **twice** and survives only thanks to `INSERT IGNORE` / `ON DUPLICATE KEY` | fix the contract; one writer for the pack table | ☐ |
 | B15 | P3 | `cart-create-document.php:32-33` (docblock) | claims "the whole create is wrapped in a single transaction" — **false**: `PurchaseActionHandler::createDocument()` commits internally (`:80,88`), so a failed item insert leaves an **orphan header**, papered over by a hand-written `DELETE` (`:158-164`) | one real transaction, or use the repositories' `update()` | ☐ |
 | B16 | P6 | `src/classes/Utils/ComponentRenderer/class-selectrenderer.php:261-284` | `renderArraySelect()` / `renderArraySelectWithSubtext()` inject vendor/producer/part names into `<option>` **without `htmlspecialchars`** (**XSS**) — the local `vp_render_options` does escape | escape in the shared renderer | ☐ |
@@ -941,7 +949,7 @@ Status column: `☐` = open. Tick when fixed and note the commit.
 | B35 | P7 | `email-drafts-view.php:111-117` | "**1 dostawców**" / "2 dostawców" — Polish needs *dostawca / dostawcy / dostawców* | proper pluralisation | ☐ |
 | B36 | P7 | `email-draft-edit-save.php:133` | the raw enum list "**rfq, po, both**" is shown to the operator | Polish labels | ☐ |
 | B37 | P5 | `producers-view.php:93,99` vs `:134-135` | "Aktywni/Nieaktywni" (tiles) vs "Aktywne/Nieaktywne" (toolbar) — the same dimension labelled two ways on one page | one wording | ☑ `a22899f` |
-| B38 | P4 | `vendors-view.php:136-137` vs `:89,95` | the same defect on the vendors page ("Aktywne/Nieaktywne" vs "Aktywni/Nieaktywni") | one wording | ☐ |
+| B38 | P4 | `vendors-view.php:136-137` vs `:89,95` | the same defect on the vendors page ("Aktywne/Nieaktywne" vs "Aktywni/Nieaktywni") | one wording | ☐ | ☑ `31de5bc` |
 | B39 | P5 | `producers-view.php:41` vs `:114` | the group is called "Niekompletne dane" but its single tile reads "Bez artykułów" | one wording | ☑ `a22899f` |
 | B40 | P6 | `vendor-parts-view.php:64` vs `:141`, `:226` | one dimension with two names: "Niekompletne dane" vs "Bez opakowanie" | one wording | ☐ |
 | B41 | P5 | `producers-view.js:98` + `producer-edit-view.js:123` | "Producent #" is followed by the **literal `1`**, not the real id | pass the real id | ☑ `a22899f` |
@@ -956,12 +964,12 @@ Status column: `☐` = open. Tick when fixed and note the commit.
 | B50 | P5 | `producer-edit-save.php:65` | `($isActiveRaw === '0' || $isActiveRaw === 0)` — `$_POST` values are strings, so `=== 0` can never be true | drop the dead comparison | ☑ `c95e24c` |
 | B51 | P5 | `producer-edit-save.php:92-95` | the "producer not found" branch is **dead** (see B13) — saving a deleted producer reports success | see B13 | ☑ `c95e24c` |
 | B52 | P5 | `producer-edit-save.php:106-107` | the duplicate-name branch is **unreachable** — `list__producer` has no unique index and the repository performs no check; the comment claims otherwise | add a real uniqueness check, or drop the branch | ☑ `c95e24c` |
-| B53 | P5/P6/P7/P4 | `producer-list.php:23,33`, `vp-list.php`, `vendor-list.php`, `email-draft-edit-save.php` | `$_POST['search']` is not type-checked → `search[]=x` reaches `trim((string)…)` → **"Array to string conversion"** | type-check the input | ☑ `8d8ad21` |
+| B53 | P5/P6/P7/P4 | `producer-list.php:23,33`, `vp-list.php`, `vendor-list.php`, `email-draft-edit-save.php` | `$_POST['search']` is not type-checked → `search[]=x` reaches `trim((string)…)` → **"Array to string conversion"** | type-check the input | ☑ `8d8ad21` | ☑ `8d8ad21` (producenci), `0c60b92` (dostawcy) |
 | B54 | P2 | `documents-table.php:90-142`, `:236,259,297,327,360` | **string-concatenated SQL** (10 sites) instead of prepared statements | bind the parameters | ☐ |
 | B55 | P2 | `vendor-supplier-create-ajax.php:76-81` | the comment says the email check is "only a warning, does not block the save" but the code **exits with an error** | fix the comment or the code | ☐ |
 | B56 | P2 | `vendor-supplier-update-ajax.php:61` | the error message leaks a raw English field key (`"Nieprawidłowa wartość pola {$f}."` → `job_title`) | use the Polish label | ☐ |
 | B57 | P5 | `producer-edit-view.php:74` + `:82` | the vendor-part count and rows are fetched in **2 separate queries** for one number | one query | ☐ |
-| B58 | P4/P5/P6/P7/P2/P3 | `index.php` + every view | the auth gate is **re-implemented in the views** although `index.php` already calls `requireAdmin()`; on the vendors/producers pages it sits **after** the header was flushed, so reaching it would emit "headers already sent" | delete the duplicated gates | ◐ `a22899f`, `ec55648` — producenci; pozostałe strony (P4/P6/P7/P2/P3) do zrobienia |
+| B58 | P4/P5/P6/P7/P2/P3 | `index.php` + every view | the auth gate is **re-implemented in the views** although `index.php` already calls `requireAdmin()`; on the vendors/producers pages it sits **after** the header was flushed, so reaching it would emit "headers already sent" | delete the duplicated gates | ◐ `a22899f`, `ec55648` — producenci; pozostałe strony (P4/P6/P7/P2/P3) do zrobienia | ◐ `a22899f`, `ec55648` (producenci), `31de5bc` (dostawcy: `vendors-view.php` + `vendor-edit-view.php`); pozostałe strony (P6/P7/P2/P3) do zrobienia |
 | B59 | P3 | `cart-view.js:2125` + `Admin/Purchase/VendorParts/vp-add.php` | the cart calls an endpoint in the **Admin tree** — the folder boundary is inverted | move the endpoint or document the dependency | ☐ |
 | B60 | P3 | `cart-view.js:1590-1608` vs `:1620-1644` | **two independent caches** for the same endpoint → 2 POSTs, 2 payload shapes, 2 invalidation paths | one cache | ☐ |
 | B61 | P3 | `cart-view.js:1607`, `:1639-1643` | a **failed** active-docs fetch is indistinguishable from "no documents" → the badges show "—" with no error | surface the failure | ☐ |
@@ -969,10 +977,10 @@ Status column: `☐` = open. Tick when fixed and note the commit.
 | B63 | P1 | `delivery-page.js:3143` | `.catch(function () {})` **silently swallows** the error | handle it | ☐ |
 | B64 | P1 | `close-po.js:381`, `:441` | the `.fail` handler falls back to the raw status string as the user-facing message ("error") | use a Polish message | ☐ |
 | B65 | P1 | `delivery-page.js:2590`, `:2805`, `:2818` | raw server error strings are surfaced to the operator without translation | translate | ☐ |
-| B66 | P4 | `vendor-edit-view.js:120-125` | every supplier mutation does a **full page reload**, discarding the unsaved vendor form | update in place | ☐ |
-| B67 | P4 | `edit/vendor-edit-save.php:184-185` | `update()` + `toggleActive()` are 2 statements with **no transaction** → a failure between them leaves the row half-updated | one transaction | ☐ |
-| B68 | P4/P5/P6/P7 | the save endpoints | multi-statement writes (row + pointer table) are **not transactional** | one transaction | ☐ |
-| B69 | P2/P5/P6/P4/P3 | the JS | URLs are built from a **hard-coded `/atte_ms_new`** prefix → every deep-link breaks on a different prefix or port (and `cart-create-document.php:170` / `index.php:277` hard-code `http://`) | one URL builder fed by `BASEURL` / `COMPONENTS_PATH` | ☐ |
+| B66 | P4 | `vendor-edit-view.js:120-125` | every supplier mutation does a **full page reload**, discarding the unsaved vendor form | update in place | ☐ | ☑ `056deed` |
+| B67 | P4 | `edit/vendor-edit-save.php:184-185` | `update()` + `toggleActive()` are 2 statements with **no transaction** → a failure between them leaves the row half-updated | one transaction | ☐ | ☑ `36293ff` |
+| B68 | P4/P5/P6/P7 | the save endpoints | multi-statement writes (row + pointer table) are **not transactional** | one transaction | ☐ | ◐ `36293ff` (dostawcy), `c95e24c` (producenci) — zapis jednym UPDATE; P6/P7 do zrobienia |
+| B69 | P2/P5/P6/P4/P3 | the JS | URLs are built from a **hard-coded `/atte_ms_new`** prefix → every deep-link breaks on a different prefix or port (and `cart-create-document.php:170` / `index.php:277` hard-code `http://`) | one URL builder fed by `BASEURL` / `COMPONENTS_PATH` | ☐ | ◐ `a22899f` (P5), `31de5bc` (P4) — adresy z serwera + adres własnego skryptu; P2/P6/P3 do zrobienia |
 | B70 | P3 | `cart-view.php:348-350` + `cart-view.js` (854, 872, 938, 1077, 1377) | a **hidden `<select>` is used as the data bus** — its `data-*` attributes are the page's de-facto API, so any markup change is a behaviour change | a real payload | ☐ |
 | B71 | P2 | `documents-table.php` + `documents-view.js:660` | `snapshot_ts` is sent on every request and **never read** by the endpoint | implement or remove | ☐ |
 | B72 | P2 | `documents-view.php:59-62` | a duplicate auth gate redirects to `/` while `requireAdmin()` redirects to `/login` — two auth conventions on one page | delete the duplicate | ☐ |
@@ -997,8 +1005,8 @@ Status column: `☐` = open. Tick when fixed and note the commit.
 | B86 | P1 | `close-po.js:448-451` | `window.ReceiptClosePo` is exported but **never called** anywhere | remove | ☐ |
 | B87 | P1 | `receipts-ui.css:411-680`, `delivery-ui.css:1025-1053,1129` | legacy `.rx-qrow` / `.dv-legacy` / `.dv-byvendor` CSS with **no markup anywhere in the repo** | delete | ☐ |
 | B88 | P1 | `receipts-queue.php:104,138,187`, `delivery-common.php:131` | the `in_progress` state is still filtered/counted although **nothing produces it** since Q4 | decide and remove | ☐ |
-| B89 | P4 | `Admin/Purchase/Vendors/vendor-part-toggle-active.php` | **no caller anywhere** — an orphan endpoint that is still publicly reachable | delete | ☐ |
-| B90 | P4 | `edit/table-row-template.php` | contains only an HTML comment — **no template**; included by the list page from the `edit/` folder | delete | ☐ |
+| B89 | P4 | `Admin/Purchase/Vendors/vendor-part-toggle-active.php` | **no caller anywhere** — an orphan endpoint that is still publicly reachable | delete | ☐ | ☑ `31de5bc` |
+| B90 | P4 | `edit/table-row-template.php` | contains only an HTML comment — **no template**; included by the list page from the `edit/` folder | delete | ☐ | ☑ `31de5bc` |
 | B91 | P5 | `edit/table-row-template.php` | the same — the `producerRowTemplate` id is referenced nowhere | delete | ☐ |
 | B92 | P6 | `table-row-template.php` | the same — the template id is referenced nowhere | delete | ☐ |
 | B93 | P6 | `vp-search-parts.php`, `vp-search-producers.php`, `vp-search-units.php` | **no callers**, GET-only → unreachable behind `.htaccess:24`; they return a bare array, breaking the envelope | delete | ☐ |
@@ -1008,14 +1016,14 @@ Status column: `☐` = open. Tick when fixed and note the commit.
 | B97 | P3 | `cart-view.js:106-108` | `$cartQtyWrap`, `$cartPriceWrap`, `$cartCurrencyWrap` — **never referenced** | delete | ☐ |
 | B98 | P3 | `cart-view.js:50` (+ 9 write sites) | `state.lastDerived` is **write-only** — never read | delete | ☐ |
 | B99 | P3 | `purchases.css:7-15,19-28` | `#selectionDocsHeader…`, `.clear-picker-link`, `.select-vendor-link` — **no markup anywhere** | delete | ☐ |
-| B100 | P4/P5/P6 | `vendor-list.php:75`, `producer-list.php:70`, `vp-list.php:81` | the `stats['all']` COUNT is computed on every list load and **never used** | remove | ☑ `8d8ad21` |
-| B101 | P4/P5/P6 | `vendors-view.js:93-108`, `producers-view.js:87-105`, `vendor-parts-view.js:106-124` | the `?updated/?created` flash blocks are **unreachable** — nothing ever navigates back with those params | remove | ☑ `a22899f` |
-| B102 | P4/P5/P6 | `vendor-edit-view.js:160-165`, `producer-edit-view.js:438`, `vendor-part-edit-view.js:438` | the `&created=1` flag is appended to the edit URL, but the **edit page never reads it** | remove | ☑ `25a32da` |
+| B100 | P4/P5/P6 | `vendor-list.php:75`, `producer-list.php:70`, `vp-list.php:81` | the `stats['all']` COUNT is computed on every list load and **never used** | remove | ☑ `8d8ad21` | ☑ `8d8ad21` (producenci), `0c60b92` (dostawcy) |
+| B101 | P4/P5/P6 | `vendors-view.js:93-108`, `producers-view.js:87-105`, `vendor-parts-view.js:106-124` | the `?updated/?created` flash blocks are **unreachable** — nothing ever navigates back with those params | remove | ☑ `a22899f` | ☑ `a22899f` (producenci), `31de5bc` (dostawcy) |
+| B102 | P4/P5/P6 | `vendor-edit-view.js:160-165`, `producer-edit-view.js:438`, `vendor-part-edit-view.js:438` | the `&created=1` flag is appended to the edit URL, but the **edit page never reads it** | remove | ☑ `25a32da` | ☑ `25a32da` (producenci), `056deed` (dostawcy) |
 | B103 | P6 | `edit/vendor-part-edit-save.php:86-91` | the pack-validation loop is **unreachable** — entries are already filtered to `$f > 0` | remove | ☐ |
 | B104 | P6 | `class-vendorpartrepository.php:81-97,99-117,139-157,513-527` | `getAll`, `getByVendor`, `getByPart`, `getPackQuantities` — **zero call sites** | delete | ☐ |
-| B105 | shared | `class-vendorrepository.php:38,269`; `class-producerrepository.php:24,41`; `class-emaildraftrepository.php:469`; `class-rfqrepository.php:41,55,68`; `class-purchaseorderrepository.php:46,60,73`; `class-orderreceiptrepository.php:90,140`; `class-deliveryrepository.php:92,101,113,127`; `class-vendorsupplierrepository.php:115,149,203` | **18 public repository methods with zero call sites** | delete | ◐ `c95e24c` — repozytorium producentów (`getAll`, `getByName`, `countVendorParts`); pozostałe repozytoria → P4/P6/P7 |
+| B105 | shared | `class-vendorrepository.php:38,269`; `class-producerrepository.php:24,41`; `class-emaildraftrepository.php:469`; `class-rfqrepository.php:41,55,68`; `class-purchaseorderrepository.php:46,60,73`; `class-orderreceiptrepository.php:90,140`; `class-deliveryrepository.php:92,101,113,127`; `class-vendorsupplierrepository.php:115,149,203` | **18 public repository methods with zero call sites** | delete | ◐ `c95e24c` — repozytorium producentów (`getAll`, `getByName`, `countVendorParts`); pozostałe repozytoria → P4/P6/P7 | ◐ `c95e24c` (producenci), `36293ff` (dostawcy: `VendorRepository::getAll()` + `countSuppliers()`, `VendorSupplierRepository::listByVendor()` + `setPrimary()` + `countPrimariesForVendor()`); pozostałe → P6/P7 |
 | B106 | shared | `class-purchaseactionhandler.php:221,391,1351,1675` | 4 public handler methods with zero call sites | delete | ☐ |
-| B107 | shared | 9 DTO files (`class-vendor.php:4`, `class-producer.php:4`, `class-vendorpart.php:4`, `class-vendorsupplier.php:4`, `class-rfq.php:4`, `class-rfqitem.php:4`, `class-purchaseorder.php:4`, `class-purchaseorderitem.php:4`, `class-orderreceipt.php:4`) | `use Atte\DB\MsaDB;` is imported but **never used** | remove | ◐ `c95e24c` — DTO producenta; pozostałe 8 plików → P4/P6/P7 (4 z nich w zamrożonym `Order/`) |
+| B107 | shared | 9 DTO files (`class-vendor.php:4`, `class-producer.php:4`, `class-vendorpart.php:4`, `class-vendorsupplier.php:4`, `class-rfq.php:4`, `class-rfqitem.php:4`, `class-purchaseorder.php:4`, `class-purchaseorderitem.php:4`, `class-orderreceipt.php:4`) | `use Atte\DB\MsaDB;` is imported but **never used** | remove | ◐ `c95e24c` — DTO producenta; pozostałe 8 plików → P4/P6/P7 (4 z nich w zamrożonym `Order/`) | ◐ `c95e24c` (DTO producenta), `36293ff` (DTO `Vendor` + `VendorSupplier`); pozostałe 7 plików → P6/P7 (4 w zamrożonym `Order/`) |
 | B108 | shared | `class-vendorpart.php:13,36` | `vendorJmId` is typed `int` (non-nullable) but the DB allows NULL → it is coerced to `0` and rendered as "no unit selected" | make it `?int` | ☐ |
 | B109 | shared | `class-vendorpartrepository.php:170-173,226-233` | the `searchAlsoPartName` flag exists **only** for a view concern (the vendor modal) — a view concern documented inside the data layer | move it to the query that needs it | ☐ |
 | B110 | shared | `class-vendorpartrepository.php:456-459` | the comment claims "PDO rolls back automatically when `inTransaction()` is false on entry" but the method **calls `beginTransaction()` itself** | fix the comment | ☐ |
@@ -1047,8 +1055,8 @@ Status column: `☐` = open. Tick when fixed and note the commit.
 | B131 | P1 | `delivery-page.js:3090-3106` | the click-to-confirm pattern changes the button label with **no `aria-live`** | add a live region | ☐ |
 | B132 | P1 | `delivery-page.php:511` | the post modal is `data-backdrop="static" data-keyboard="false"` → the operator cannot escape with Esc, and the cancel button is hidden until the preview loads | allow Esc | ☐ |
 | B133 | P1 | `receipts-view.js:1653`, `delivery-page.js:2799,2810` | `window.confirm()` is used for the draft delete and the delivery cancel (the project convention reserves it for destructive ops — these qualify, but an in-app modal is the house style) | use the in-app modal | ☐ |
-| B134 | P1/P4/P5/P6/P7 | the edit forms | `<form>` without `action` + a `disabled` submit → the form is **unusable without JS**, and a manual POST is dropped by the `.htaccess` POST rule | add a fallback / a `<noscript>` hint | ◐ `ec55648` — producenci; pozostałe strony do zrobienia |
-| B135 | P4/P5/P6/P7 | the edit pages | the collapsed-card summary is a mouse-only `<p>` with a click handler (the header button is the accessible control) | make the summary non-interactive, or focusable | ☑ `ec55648` — producenci (podsumowania kart mają `role="button"` + klawiaturę) |
+| B134 | P1/P4/P5/P6/P7 | the edit forms | `<form>` without `action` + a `disabled` submit → the form is **unusable without JS**, and a manual POST is dropped by the `.htaccess` POST rule | add a fallback / a `<noscript>` hint | ◐ `ec55648` — producenci; pozostałe strony do zrobienia | ◐ `ec55648` (producenci), `056deed` (dostawcy: `action` + `<noscript>` + 303 z endpointu); pozostałe strony do zrobienia |
+| B135 | P4/P5/P6/P7 | the edit pages | the collapsed-card summary is a mouse-only `<p>` with a click handler (the header button is the accessible control) | make the summary non-interactive, or focusable | ☑ `ec55648` — producenci (podsumowania kart mają `role="button"` + klawiaturę) | ☑ `ec55648` (producenci), `056deed` (dostawcy) |
 | B136 | P5 | `producers-view.js:271-272` | the row `aria-label` is **identical on every row** → a screen-reader user cannot tell which producer the button edits | name the row | ☑ `a22899f` |
 | B137 | P6 | `vendor-parts-view.php:110-129` vs `:213-216` | two mirrored "Status" controls with **inconsistent ARIA** (`aria-pressed` on one, not the other) | unify | ☐ |
 | B138 | P6 | `vendor-parts-view.js:207-212` | clicking the last lit status tile does **nothing at all** — the rule is only in a `title` attribute | announce the reason | ☐ |
@@ -1064,7 +1072,7 @@ Status column: `☐` = open. Tick when fixed and note the commit.
 | B148 | P1 | `receipts-view.php:114,121,128` | `aria-selected` is hard-coded although Bootstrap manages it | let Bootstrap own it | ☐ |
 | B149 | P1 | `delivery-page.php:183` | the element carries both `rx-seg` and `dv-seg` — two styling systems on one control | one | ☐ |
 | B150 | P1 | `delivery-page.php:125,264,406` | most `<section>`s have no `aria-labelledby` | add it | ☐ |
-| B151 | P4/P5/P6/P3 | the list pages | the stat tiles carry `aria-pressed="false"` in the markup although the default state is on → wrong before JS runs | set the correct initial state | ☑ `a22899f` |
+| B151 | P4/P5/P6/P3 | the list pages | the stat tiles carry `aria-pressed="false"` in the markup although the default state is on → wrong before JS runs | set the correct initial state | ☑ `a22899f` | ☑ `a22899f` (producenci), `31de5bc` (dostawcy) |
 | B152 | P2 | `documents-view.php:373-375` | the "Ukryte karty" modal shows **three footer buttons** at once (two look primary) | one primary action | ☐ |
 | B153 | P2 | `documents-view.js:1352-1384` | the `?closed=` alert says "Zamówienie … anulowano" even when the closed document was an **RFQ** | make it type-aware | ☐ |
 | B154 | P2 | `rfq-convert-modal.php:51` + `documents-view.php:394` | the shared modal has **no CSS on P2** (`.dx-modal` exists only in the Admin tree) → it looks different on the two pages | ship the CSS with the widget | ☐ |
@@ -1073,31 +1081,31 @@ Status column: `☐` = open. Tick when fixed and note the commit.
 | B157 | P3 | `cart-view.php:733`, `cart-view.php:637` | `role="alert"` on one box, but the search-status counter has no live-region role | unify | ☐ |
 | B158 | P3 | `cart-view.php:21,266,314,338,356,359,366,378,403,415,424,437,444,484,503,530,533,544,564,571,598,615,637,661` | **20 inline `style="display:none"`** (18 of them) — avoidable; the page already uses `d-none`/`d-flex` elsewhere | use the classes | ☐ |
 | B159 | P2/P5/P6/P3 | the list pages | 6 inline `style="width:…"` skeleton spans / inline column widths | move to CSS | ☐ |
-| B160 | P4 | `edit/vendor-edit-view.php:879,979-981,1110,1115` | 5 inline styles (margin + 4 column widths) | move to CSS | ☐ |
+| B160 | P4 | `edit/vendor-edit-view.php:879,979-981,1110,1115` | 5 inline styles (margin + 4 column widths) | move to CSS | ☐ | ☑ `056deed` |
 | B161 | P7 | `email-drafts-view.php:371-379`, `email-draft-edit-view.php:157,523,568-570` | 8 inline styles (column widths, letter-spacing) | move to CSS | ☐ |
 | B162 | P7/P4/P5 | the edit views | the module has **no CSS file** — 426 lines of inline `<style>` live in the two PHP views | extract to CSS | ☐ |
-| B163 | P4 | `vendors-ui.css:118-137` | a **byte-identical** `@media (max-width: 575.98px)` block, duplicated | remove one | ☐ |
+| B163 | P4 | `vendors-ui.css:118-137` | a **byte-identical** `@media (max-width: 575.98px)` block, duplicated | remove one | ☐ | ☑ `31de5bc` |
 | B164 | P6 | `vendor-parts-ui.css:50-82`, `:36` | re-implements the shared `.rx-stat-group*` block that already exists in `receipts-ui.css:1419-1448` | use the shared block | ☐ |
 | B165 | P3 | `purchases.css:39-46` vs `cart-ui.css:144-145`; `documents-ui.css:35-55` vs `cart-ui.css:105-120` | `.packages-uneven` and the RFQ/PO tag block are duplicated (the copy has a drifted `min-width`) | one definition | ☐ |
-| B166 | P4 | `vendors-ui.css` / `vendor-edit-ui.css` | `.vx-sep` and `.vxe-vp-sep` are used in the markup but **have no CSS rule** | define or remove | ☐ |
-| B167 | P4 | `vendors-view.js:481` | `setBusy()` toggles `is-spinning` but **no `.is-spinning` rule exists** → the refresh icon never spins | add the rule | ☐ |
+| B166 | P4 | `vendors-ui.css` / `vendor-edit-ui.css` | `.vx-sep` and `.vxe-vp-sep` are used in the markup but **have no CSS rule** | define or remove | ☐ | ☑ `31de5bc` + `056deed` — klasy `.vx-sep` / `.vxe-vp-sep` usunięte, separator rysuje wspólne `.text-faint` |
+| B167 | P4 | `vendors-view.js:481` | `setBusy()` toggles `is-spinning` but **no `.is-spinning` rule exists** → the refresh icon never spins | add the rule | ☐ | ☑ — nie jest defektem: reguła `.is-spinning .rx-spin-icon` jest w `receipts-ui.css:389`, a strona ładuje `receipts-ui.css` jako bazę — ikona odświeżania kręci się |
 | B168 | P5 | `producers-view.php:83,104` | `prx-stat-group--status` / `--gaps` modifier classes have **no CSS rule** | define or remove | ☑ `a22899f` |
 | B169 | P5 | `producer-edit-view.php:455` | `id="prVpCollapse"` is referenced nowhere | remove | ☑ `ec55648` |
 | B170 | P5 | `producer-edit-view.php:91-97` | `pr_fmt_qty()` returns an **already-escaped** string in one branch and a raw one in the other, and the caller escapes again | one escaping contract | ☐ |
 | B171 | P5 | `producer-edit-view.php:514` + `:482` | a `const`-style local (`$COMMENT_TRUNCATE_AT`) is reassigned on every loop iteration | hoist it | ☐ |
 | B172 | P5 | `producer-edit-view.php:483` vs `:73` | `$isActive` shadows the meaning of `$producerIsActive` | rename | ☐ |
-| B173 | P4 | `edit/vendor-edit-view.php:937,943` vs `:550,556` | two sibling forms use the same radio `name="isActive"` — a footgun (correct today, fragile tomorrow) | namespace the names | ☐ |
-| B174 | P4 | `edit/vendor-edit-view.php:995-1005` | every supplier row embeds a **full JSON copy** of the row in `data-supplier-json`, duplicating the rendered cells | pass an id instead | ☐ |
-| B175 | P4 | `edit/vendor-edit-view.php:989-990` | the inactive badge is **red** here, while the list deliberately uses **neutral grey** ("never red" per the code comment) | one semantic | ☐ |
-| B176 | P4 | `edit/vendor-edit-view.php:1067-1070` vs `vendor-parts-modal-list.php:74-77` | the search placeholder promises a **producer search that is not implemented** | match the behaviour | ☐ |
-| B177 | P4 | `edit/vendor-edit-view.php:200,741`; `vendors-view.php:200`; `vendors-view.js:287` | "**Lead time**" left in English in an otherwise Polish UI | translate | ☐ |
-| B178 | P4 | `vendor-list.php:87` vs `vendor-parts-modal-list.php` | the page size is returned as `itemsPerPage` in one endpoint and `per_page` in the other | one key | ☐ |
+| B173 | P4 | `edit/vendor-edit-view.php:937,943` vs `:550,556` | two sibling forms use the same radio `name="isActive"` — a footgun (correct today, fragile tomorrow) | namespace the names | ☐ | ☑ `056deed` |
+| B174 | P4 | `edit/vendor-edit-view.php:995-1005` | every supplier row embeds a **full JSON copy** of the row in `data-supplier-json`, duplicating the rendered cells | pass an id instead | ☐ | ☑ `056deed` |
+| B175 | P4 | `edit/vendor-edit-view.php:989-990` | the inactive badge is **red** here, while the list deliberately uses **neutral grey** ("never red" per the code comment) | one semantic | ☐ | ☑ `056deed` |
+| B176 | P4 | `edit/vendor-edit-view.php:1067-1070` vs `vendor-parts-modal-list.php:74-77` | the search placeholder promises a **producer search that is not implemented** | match the behaviour | ☐ | ☑ — nie jest defektem: modal wyszukuje po numerze u dostawcy, numerze u producenta, nazwie producenta (`p.name`) i nazwie części (`searchAlsoPartName`) — placeholder zgadza się z wyszukiwaniem |
+| B177 | P4 | `edit/vendor-edit-view.php:200,741`; `vendors-view.php:200`; `vendors-view.js:287` | "**Lead time**" left in English in an otherwise Polish UI | translate | ☐ | ☑ `31de5bc` + `056deed` |
+| B178 | P4 | `vendor-list.php:87` vs `vendor-parts-modal-list.php` | the page size is returned as `itemsPerPage` in one endpoint and `per_page` in the other | one key | ☐ | ☑ `0c60b92` |
 | B179 | P5 | `producer-list.php:48` vs `class-producerrepository.php:176` | the page size is hard-coded to 10 while the repository's default is 25 | one source | ☐ |
 | B180 | P5 | `producer-list.php:41-43` vs `producers-view.js:55` | the server's `status` fallback is `all` while the page's default is `active` | align | ☐ |
 | B181 | P6 | `vendor-parts-view.js:49,166-170` vs `class-vendorpartrepository.php:252-255` | one boolean travels in **3 representations** (`'all'` → `'true'/'false'/null` → `bool`) | one representation | ☐ |
 | B182 | P6 | `vp-list.php:56-74` vs `:56` | the response mixes camelCase entity keys with a snake_case POST contract | unify | ☐ |
 | B183 | P6 | `vendor-parts-view.php:60`, `vendor-part-edit-view.php:148` | the URLs are built as `'http://' . BASEURL` → an **http downgrade** on an HTTPS deployment | relative URLs | ☐ |
-| B184 | P6 | `vendor-parts-view.js:46-47`, `vendor-part-edit-view.js:99`, `vendors-view.js:55-56`, `producers-view.js:50,53` | the JS hard-codes `/atte_ms_new` while the PHP builds the same URL from `BASEURL` → **two sources of truth** | one | ☐ |
+| B184 | P6 | `vendor-parts-view.js:46-47`, `vendor-part-edit-view.js:99`, `vendors-view.js:55-56`, `producers-view.js:50,53` | the JS hard-codes `/atte_ms_new` while the PHP builds the same URL from `BASEURL` → **two sources of truth** | one | ☐ | ☑ `31de5bc` — P4: adresy z serwera (`data-add-url`/`data-edit-url`/`data-save-url`) + adres endpointu z adresu własnego skryptu |
 | B185 | P6 | `edit/vendor-part-edit-view.php:358` vs `vendor-edit-view.php:436` | `<form method="post">` without an `action` → a JS-less submit POSTs to a router URL and the input is silently discarded | add a fallback | ☐ |
 | B186 | P6 | `edit/vendor-part-edit-view.php:552` | the pack rows are emitted as **one 700-character line** → unreadable, unmergeable | one row per line | ☐ |
 | B187 | P6 | `edit/vendor-part-edit-view.php:552-563` | the pack inputs are `required` while the help text says "leave the list empty if the part is not packed" → an empty-but-present row blocks submit | reconcile | ☐ |
@@ -1115,10 +1123,10 @@ Status column: `☐` = open. Tick when fixed and note the commit.
 | B199 | P3 | `cart-view.js:58-118` | ~60 DOM refs are `let` but never reassigned → `const` per the project rule | `const` | ☐ |
 | B200 | P3 | `cart-view.js:1-24` | the header docblock describes a picker that is now a hidden `<select>` | rewrite | ☐ |
 | B201 | P3 | `cart-view.js:402` vs the sibling pages | `formatQty`/`formatPrice`/`escapeHtml` vs `fmtQty`/`fmtPrice`/`esc` elsewhere | one naming family | ☐ |
-| B202 | P4 | `vendor-list.php:23-27` | `filterBool()` is a **global** function name in a directly-served file (collision risk) | prefix or privatise | ☐ |
-| B203 | P4 | `vendors-view.js:505` | `listXhr` is never nulled after completion → the next `abort()` aborts a finished request | null it | ☐ |
-| B204 | P4 | `vendors-view.js:500` | `setAlert('', null)` clears the alert only **by accident** of the `!message` check | use the documented empty-string form | ☐ |
-| B205 | P4 | `edit/vendor-edit-view.js:885-889` | the vendor-parts `.fail` handler **drops the server payload** entirely | surface it | ☐ |
+| B202 | P4 | `vendor-list.php:23-27` | `filterBool()` is a **global** function name in a directly-served file (collision risk) | prefix or privatise | ☐ | ☑ `0c60b92` |
+| B203 | P4 | `vendors-view.js:505` | `listXhr` is never nulled after completion → the next `abort()` aborts a finished request | null it | ☐ | ☑ `31de5bc` |
+| B204 | P4 | `vendors-view.js:500` | `setAlert('', null)` clears the alert only **by accident** of the `!message` check | use the documented empty-string form | ☐ | ☑ `31de5bc` — `setAlert('')` (udokumentowana forma pustego komunikatu) |
+| B205 | P4 | `edit/vendor-edit-view.js:885-889` | the vendor-parts `.fail` handler **drops the server payload** entirely | surface it | ☐ | ☑ `056deed` |
 | B206 | P1 | `receipts-view.js:221-224` + `:1660` | an already-escaped message is passed to `showAlert`, which injects it as HTML → correct only by accident | one escaping contract | ☐ |
 | B207 | P7 | `email-draft-edit-view.js:312` vs `email-draft-edit-view.php:163` | the JS counts with `String.length` (UTF-16) and the server with `mb_strlen` → they disagree | one rule | ☐ |
 | B208 | P7 | `email-draft-edit-view.js:34-35`, `:157-161` | the rationale cites `refreshMailtoHref()`, which **no longer exists** | remove | ☐ |
@@ -1174,6 +1182,12 @@ a separate bug-fix pass.
 | 2026-11-30 | — | Bug register added (235 findings, §7) | `docs/procurement/REFORMAT_PLAN.md` | — | this commit |
 | 2026-11-30 | P5 | Producers page: shared helper modules, repository + endpoint fixes, list page, edit page split into partials, docs | `Admin/Purchase/_shared/**`, `Admin/Purchase/Producers/**`, `class-producerrepository.php`, `class-producer.php`, `index.php`, `docs/code/**` | `php -l` (12 files), grep checks (0 `var`, 0 inline `style`, 1 `echo`+`exit` per path, 0 SQL), CLI repository smoke test (ROLLBACK), HTTP POST unauth → 403 JSON, CLI render of all three view modes | `7637992` … `1ff50cd` |
 | 2026-11-30 | P5 | Fix: `.bind(this)` w handlerach delegowanych listy gasił wszystkie przyciski poza „Odśwież" (regresja z refaktoru) — zweryfikowane w jsdom | `Admin/Purchase/Producers/producers-view.js` | jsdom: kafelek / segment / pager / menu stron / wyszukiwarka / odświeżanie | `19d7944` |
+| 2026-11-30 | P4 | Dostawcy: repozytorium szanuje `isActive` (create + update w jednym UPDATE, `false` dla brakującego rekordu), polskie komunikaty wyjątków, martwe metody repozytoriów usunięte | `class-vendorrepository.php`, `class-vendor.php`, `class-vendorsupplier.php`, `class-vendorsupplierrepository.php` | `php tests/p4-smoke.php` (transakcja + ROLLBACK) | `36293ff` |
+| 2026-11-30 | P4 | Dostawcy: 7 endpointów zgodne z kontraktem (JSON + nosniff + bramki + walidacja + jeden `echo json_encode` + `exit`), brak wycieku PDO/SQLSTATE, `itemsPerPage` zamiast `per_page` | `vendor-list.php`, `vendor-edit-save.php`, `vendor-parts-modal-list.php`, `supplier-{add,update,toggle-active}.php`, `_shared/purchase-format.php`, `_shared/purchase-helpers.js` | `php tests/p4-smoke.php` — bramki 403, kontrakt JSON, walidacje | `0c60b92` |
+| 2026-11-30 | P4 | Dostawcy: lista przepisana na wzorze P5 (namespace `window.VendorsPage`, adresy z serwera, wspólne helpery), martwe pliki usunięte | `Vendors/vendors-view.{php,js}`, `Vendors/vendors-ui.css` | `php -l`, `node --check`, grep (0 `var`, 0 inline `style`), `node tests/jsdom/p4-list.js` (18/18) | `31de5bc` |
+| 2026-11-30 | P4 | Dostawcy: karta dostawcy podzielona na shell + partiali + 4 moduły JS; osoby kontaktowe aktualizowane w miejscu (bez przeładowania strony) | `Vendors/edit/**`, `Vendors/supplier-list.php` | `php -l` ×16, `node --check` ×7, `node tests/jsdom/p4-edit.js` (24/24) | `056deed` |
+| 2026-11-30 | P4 | Harness weryfikacyjny P4 w repo (`tests/p4-smoke.php`, `tests/p4-render.php`, `tests/jsdom/*.js`) — wyłapał dwa realne defekty (segment filtra nic nie robił; `title=` z `esc()` przerywał się na cudzysłowie) | `tests/**`, `.gitignore` | `node tests/jsdom/p4-list.js`, `node tests/jsdom/p4-edit.js` | `815796f` |
+| 2026-11-30 | P4 | Dokumentacja modułu i klas odświeżona (pliki strony, `Vendor`, `VendorRepository`, `VendorSupplierRepository`) | `docs/code/MODULES.md`, `docs/code/CLASSES.md` | — | `c5c592d` |
 
 ---
 
