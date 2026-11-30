@@ -19,33 +19,29 @@
  * (włączany i wyłączany osobno).
  *
  * Filtry domyślne: tylko aktywni producenci, reszta wyłączona.
+ *
+ * Adresy (dodawanie, edycja) buduje serwer — patrz prx_url() w
+ * ../../_shared/purchase-format.php — i przekazuje je do JS jako
+ * atrybuty data-* (bez globalnego `window.PR_ADD_URL`).
  */
-use Atte\DB\MsaDB;
+require_once __DIR__ . '/../_shared/purchase-format.php';
 
-if(!isset($_SESSION['isAdmin']) || $_SESSION['isAdmin'] !== true) {
-    header("Location: http://".BASEURL."/");
-    exit();
-}
+$prAddUrl  = prx_url('admin/purchase/producers/edit');
+$prEditUrl = prx_url('admin/purchase/producers/edit') . '?id=';
 
-// MsaDB is required by the new AJAX endpoint shape; instantiated here
-// so the page-load path stays symmetric with vendor-parts (even though
-// the listing is now fully AJAX-driven and reads no DB on initial render).
-$MsaDB = MsaDB::getInstance();
-
-include('edit/table-row-template.php');
-
-$prAddUrl = 'http://' . BASEURL . '/admin/purchase/producers/edit';
-
-// Podpis i podpowiedź drugiej grupy kafelków (obecnie tylko „Bez artykułów").
-// Ta sama nazwa grupy co na /admin/purchase/vendors i /vendor-parts.
-$prGapsGroupLabel = 'Niekompletne dane';
+// Podpis i podpowiedź drugiej grupy kafelków („Bez artykułów").
+// Jedna nazwa grupy i jedna nazwa kafelka — wcześniej grupa brzmiała
+// „Niekompletne dane", a kafelek „Bez artykułów" (B39).
+$prGapsGroupLabel = 'Bez artykułów';
 $prGapsGroupHint  = 'niewykorzystani producenci';
 ?>
 
 <link rel="stylesheet" href="<?= asset('public_html/components/purchases/receipts/receipts-ui.css') ?>">
 <link rel="stylesheet" href="<?= asset('public_html/components/Admin/Purchase/Producers/producers-ui.css') ?>">
 
-<div class="rx-page prx-page" id="producersView">
+<div class="rx-page prx-page" id="producersView"
+     data-add-url="<?= prx_esc($prAddUrl) ?>"
+     data-edit-url="<?= prx_esc($prEditUrl) ?>">
 
     <!-- ===== Nagłówek strony ===== -->
     <header class="rx-head">
@@ -58,7 +54,7 @@ $prGapsGroupHint  = 'niewykorzystani producenci';
             </p>
         </div>
         <div class="prx-head-links">
-            <a href="<?= htmlspecialchars($prAddUrl, ENT_QUOTES) ?>" class="btn btn-sm btn-primary">
+            <a href="<?= prx_esc($prAddUrl) ?>" class="btn btn-sm btn-primary">
                 <i class="bi bi-plus-circle"></i> Dodaj producenta
             </a>
         </div>
@@ -70,24 +66,25 @@ $prGapsGroupHint  = 'niewykorzystani producenci';
          Wartości wypełnia JS (pole `stats` w odpowiedzi producer-list.php).
          Dwie grupy, bo to dwa różne wymiary filtra — kafelki są niezależnymi
          przełącznikami (wskaźnik w rogu = przełącznik):
-           1. Status — Aktywni / Nieaktywni: domyślnie włączeni Aktywni.
+           1. Status — Aktywni / Nieaktywni: domyślnie włączony Aktywni.
               Można dołączyć Nieaktywnych albo wyłączyć Aktywnych, ale
               co najmniej jeden zostaje włączony (kliknięcie ostatniego
               włączonego nic nie robi). Oba włączone = wszyscy — dlatego
               nie ma osobnego kafelka „Wszyscy".
-           2. Druga grupa (podpis: $prGapsGroupLabel) — „Bez artykułów": jeden przełącznik,
-              włączany i wyłączany osobno, także razem ze statusem.
+           2. Druga grupa (podpis: $prGapsGroupLabel) — „Bez artykułów": jeden
+              przełącznik, włączany i wyłączany osobno, także razem ze
+              statusem.
          Podpisy grup = te same słowa co etykiety w pasku filtrów. -->
     <div class="prx-stats" id="prStats">
 
-        <div class="prx-stat-group prx-stat-group--status" role="group" aria-labelledby="prStatGroupStatus">
+        <div class="prx-stat-group" role="group" aria-labelledby="prStatGroupStatus">
             <div class="prx-stat-group-head">
                 <span class="prx-stat-group-label" id="prStatGroupStatus">Status</span>
                 <span class="prx-stat-group-hint">co najmniej jeden</span>
             </div>
             <div class="prx-stat-toggles">
                 <button type="button" class="rx-stat prx-stat--active" data-stat="active"
-                        data-status-flag="active" aria-pressed="false" aria-disabled="false"
+                        data-status-flag="active" aria-pressed="true" aria-disabled="false"
                         title="Aktywni producenci">
                     <span class="rx-stat-value" data-stat-value>–</span>
                     <span class="rx-stat-label">Aktywni</span>
@@ -101,10 +98,10 @@ $prGapsGroupHint  = 'niewykorzystani producenci';
             </div>
         </div>
 
-        <div class="prx-stat-group prx-stat-group--gaps" role="group" aria-labelledby="prStatGroupGaps">
+        <div class="prx-stat-group" role="group" aria-labelledby="prStatGroupGaps">
             <div class="prx-stat-group-head">
-                <span class="prx-stat-group-label" id="prStatGroupGaps"><?= htmlspecialchars($prGapsGroupLabel, ENT_QUOTES) ?></span>
-                <span class="prx-stat-group-hint"><?= htmlspecialchars($prGapsGroupHint, ENT_QUOTES) ?></span>
+                <span class="prx-stat-group-label" id="prStatGroupGaps"><?= prx_esc($prGapsGroupLabel) ?></span>
+                <span class="prx-stat-group-hint"><?= prx_esc($prGapsGroupHint) ?></span>
             </div>
             <div class="prx-stat-toggles">
                 <button type="button" class="rx-stat prx-stat--noparts" data-stat="noArticles"
@@ -131,8 +128,8 @@ $prGapsGroupHint  = 'niewykorzystani producenci';
         <div class="prx-group">
             <span class="prx-group-label" aria-hidden="true">Status</span>
             <div class="rx-seg" role="group" aria-label="Status producenta — co najmniej jeden" id="prSegStatus">
-                <button type="button" data-status-flag="active" class="is-active" aria-pressed="true" aria-disabled="false">Aktywne</button>
-                <button type="button" data-status-flag="inactive" aria-pressed="false" aria-disabled="false">Nieaktywne</button>
+                <button type="button" data-status-flag="active" class="is-active" aria-pressed="true" aria-disabled="false">Aktywni</button>
+                <button type="button" data-status-flag="inactive" aria-pressed="false" aria-disabled="false">Nieaktywni</button>
             </div>
         </div>
 
@@ -147,7 +144,7 @@ $prGapsGroupHint  = 'niewykorzystani producenci';
             </div>
         </div>
 
-        <div class="rx-toolbar-end">
+        <div class="prx-toolbar-end">
             <button type="button" id="prRefresh" class="btn btn-sm rx-btn-quiet" title="Wczytaj listę ponownie">
                 <i class="bi bi-arrow-clockwise rx-spin-icon"></i>
                 <span class="d-none d-sm-inline">Odśwież</span>
@@ -190,8 +187,5 @@ $prGapsGroupHint  = 'niewykorzystani producenci';
     <div id="prPaginationBottom"></div>
 </div>
 
-<script>
-    // Adres strony dodawania — używany w pustym stanie renderowanym przez JS.
-    window.PR_ADD_URL = <?= json_encode($prAddUrl) ?>;
-</script>
+<script src="<?= asset('public_html/components/Admin/Purchase/_shared/purchase-helpers.js') ?>"></script>
 <script src="<?= asset('public_html/components/Admin/Purchase/Producers/producers-view.js') ?>"></script>

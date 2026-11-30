@@ -276,3 +276,12 @@
 
 /* Szkielety pierwszego wczytania. */
 .prx-page .prx-skel-row td { height: 4.1rem; }
+
+/* Szerokości szkieletów — w CSS, a nie w atrybutach style (JS buduje
+   tylko nazwy klas). */
+.prx-page .prx-skel--id      { width: 1.5rem; margin: 0 auto; }
+.prx-page .prx-skel--name    { width: 55%; }
+.prx-page .prx-skel--comment { width: 35%; }
+.prx-page .prx-skel--count   { width: 2.5rem; margin: 0 auto; }
+.prx-page .prx-skel--status  { width: 4.5rem; margin: 0 auto; }
+.prx-page .prx-skel--actions { width: 2rem; margin: 0 auto; }
