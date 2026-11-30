@@ -1,5 +1,14 @@
 # Handoff — P4 (Dostawcy) is the next page
 
+> **STATUS 2026-11-30: P4 jest zrobione.** Branch `chore/purchase-modules-reformat`
+> ma 11 commitów P4 (`36293ff` … `18746dd`); plan (`REFORMAT_PLAN.md` §3 → P4,
+> §7, §8) jest zaktualizowany, a harness weryfikacyjny leży w `tests/`
+> (`php tests/p4-smoke.php`, `node tests/jsdom/p4-list.js`,
+> `p4-edit.js`, `p4-summary-parity.js`). **Kolejna strona: P7 (E-mail-drafts).**
+> Poniższa treść jest zachowana jako opis stanu sprzed P4 — nie wykonuj jej
+> ponownie, tylko odczytaj sekcję „Traps" (pułapka `.bind(this)` nadal obowiązuje
+> na każdej stronie) i wiedzę o `tests/`.
+
 Copy-paste prompt for the next chat session. Everything it needs is in the
 repo; nothing below is a secret, it is the state of the branch.
 
