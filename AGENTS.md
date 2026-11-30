@@ -135,6 +135,7 @@ Six scripts. All use `Atte\Utils\Locker`
 | `warehouse-comparison-gs-upload.php` | `warehouse_comparison_gs_upload.lock` | `public_html/var/logs/` |
 | `bom-flat-tht-gs-upload.php` | `bom_flat_tht_gs_upload.lock` | `public_html/var/logs/` |
 | `bom-flat-sku-gs-upload.php` | `bom_flat_sku_gs_upload.lock` | `public_html/var/logs/` |
+| `bom-count-smd-gs-upload.php` | `bom_count_smd_gs_upload.lock` | `public_html/var/logs/` |
 | `update-part-prices.php` | (uses GS upload lock pattern) | `public_html/var/logs/` |
 | `flowpin-sku-update.php` (1025 lines) | `flowpin.lock` | `src/cron/logs/<YYYY-MM-DD>/` |
 

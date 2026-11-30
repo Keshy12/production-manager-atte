@@ -357,6 +357,55 @@ Anonymous function `$flattenBom` (lines 40–93) — recursive closure with path
 
 ---
 
+## Job 6b — `bom-count-smd-gs-upload.php`
+
+**File:** `src/cron/bom-count-smd-gs-upload.php`
+
+### Purpose
+Counts, for every **active SKU** (excluding names ending in `_INTER`), how many SMD boards it needs, and writes `SKU | Ilość SMD` to Google Sheet tab `ds_php_bom_count_smd`.
+
+SKU BOMs contain no direct SMD rows — SMD live inside THT BOMs. The job therefore expands the BOM tree recursively (`SKU → THT → SMD` and `SKU → SKU → …`), multiplying quantities at every level, so the value is the total number of SMD boards per one piece of the SKU.
+
+### Trigger / Schedule
+Manual — the **BOM_COUNT_SMD** button in `/admin/synchronization/sheets` (BOM card) posts to this script.
+
+### Inputs
+| Source | Table / Query |
+|---|---|
+| MSA DB | `list__tht` — `default_bom_id` per THT |
+| MSA DB | `bom__tht` — lowest active BOM per THT (fallback when no default) |
+| MSA DB | `bom__sku` — lowest active BOM per SKU |
+| MSA DB | `bom__flat` — all component rows, grouped in memory by owning BOM |
+| MSA DB | `list__sku` — active SKUs |
+
+### Outputs
+| Target | Details |
+|---|---|
+| Google Sheet | Spreadsheet `1dVUCdqrqaMKBEN_ol75SjiFODKelDKX0fqRaO94_ydM`, tab `ds_php_bom_count_smd` — full grid overwrite |
+
+### Locks
+- **Lock file:** `public_html/var/locks/bom_count_smd_gs_upload.lock`
+- Standard pre-check / try-finally pattern.
+
+### Key Classes / Functions Used
+| Class | Namespace | Role |
+|---|---|---|
+| `GoogleSheets` | `Atte\Api` | `writeToSheet()` |
+| `MsaDB` | `Atte\DB` | All DB queries |
+| `Locker` | `Atte\Utils` | Concurrent-run guard |
+
+Anonymous function `$countSmd` — recursive closure with a visited-set cycle guard.
+
+### Side Effects
+- **DB reads only** — no writes.
+- **Google Sheets API:** Full tab overwrite.
+
+### Failure Handling
+- `try … catch … finally` with `Locker` released in `finally`.
+- `writeToSheet()` failure → `Exception` → outer catch echoes the message.
+
+---
+
 ## Job 7 — `import-procurement-history-from-gsheet.php`
 
 **File:** `src/cron/import-procurement-history-from-gsheet.php`
@@ -611,6 +660,7 @@ Rehearsed on a dev copy of production (3772 receipts / 8939 items / 2690 POs): ~
 | `flowpin-sku-update` | `flowpin.lock` (non-blocking) | `inventory__*`, checkpoints, progress | — (local logs) | Full ERP sync; per-record transactions + checkpoints |
 | `bom-flat-tht-gs-upload` | `bom_flat_tht_gs_upload.lock` | — | `ds_php_bom_flat_tht` (spreadsheet 2) | Recursive BOM flatten, single-level source |
 | `bom-flat-sku-gs-upload` | `bom_flat_sku_gs_upload.lock` | — | `ds_php_bom_flat_sku` (spreadsheet 2) | Recursive BOM flatten, 3-level source path |
+| `bom-count-smd-gs-upload` | `bom_count_smd_gs_upload.lock` | — | `ds_php_bom_count_smd` (spreadsheet 2) | Recursive SKU→THT→SMD expansion; SMD quantity per SKU |
 | `import-procurement-history-from-gsheet` | `procurement_history_import.lock` | `purchase__*`, `list__vendor.default_currency`, `purchase__number_counter` | — (read-only) | One-shot historical migration; safe re-run |
 | `deactivate-empty-vendors` | *(none)* | `list__vendor.isActive`, `list__vendor.comment` | — | One-shot catalogue clean-up; dry-run by default; never overwrites a comment |
 | `migrate-purchase-delivery-schema` | *(none)* | `purchase__delivery*`, `purchase__order_receipt(_item)`, `ref__transfer_group_types`, `purchase__order.state` (legacy cleanup) | — | One-shot, idempotent, `--dry-run`; schema for invoice-driven reception + legacy `in_progress` cleanup |
@@ -620,7 +670,7 @@ Rehearsed on a dev copy of production (3772 receipts / 8939 items / 2690 POs): ~
 
 **Spreadsheet IDs:**
 - (1) `1rV1rbLXDdsOxT49sgJNm1Aicldg8ZvBdQo9yaX314QI` — used by `warehouse-data-gs-upload`
-- (2) `1dVUCdqrqaMKBEN_ol75SjiFODKelDKX0fqRaO94_ydM` — shared by `warehouse-comparison`, `bom-flat-tht`, `bom-flat-sku`
+- (2) `1dVUCdqrqaMKBEN_ol75SjiFODKelDKX0fqRaO94_ydM` — shared by `warehouse-comparison`, `bom-flat-tht`, `bom-flat-sku`, `bom-count-smd`
 
 ---
 

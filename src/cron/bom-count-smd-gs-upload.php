@@ -1,0 +1,123 @@
+<?php
+
+use Atte\Api\GoogleSheets;
+use Atte\DB\MsaDB;
+use Atte\Utils\Locker;
+
+$locker = new Locker('bom_count_smd_gs_upload.lock');
+
+if ($locker->isLocked()) {
+    exit("Process is already running.");
+}
+
+try {
+    $locker->lock();
+
+    $googleSheets = new GoogleSheets();
+    $MsaDB = MsaDB::getInstance();
+
+    // 1. Load BOM defaults for THT (SKU BOM has no default, active version is used)
+    $thtInfo = $MsaDB->query("SELECT id, default_bom_id FROM list__tht", \PDO::FETCH_ASSOC);
+    $thtDefaultBom = [];
+    foreach ($thtInfo as $row) $thtDefaultBom[$row['id']] = $row['default_bom_id'];
+
+    // Fallback BOMs (lowest active) for THT devices without a default BOM
+    $thtFallback = $MsaDB->query(
+        "SELECT tht_id, MIN(id) AS bom_id FROM bom__tht WHERE isActive = 1 GROUP BY tht_id",
+        \PDO::FETCH_ASSOC
+    );
+    $thtFallbackBom = [];
+    foreach ($thtFallback as $row) $thtFallbackBom[$row['tht_id']] = $row['bom_id'];
+
+    // 2. Load all flat BOM rows grouped by owner BOM (one query instead of one per node)
+    $flatRows = $MsaDB->query(
+        "SELECT bom_sku_id, bom_tht_id, bom_smd_id, parts_id, smd_id, tht_id, sku_id, quantity FROM bom__flat",
+        \PDO::FETCH_ASSOC
+    );
+    $flat = [];
+    foreach ($flatRows as $row) {
+        if (!empty($row['bom_sku_id'])) {
+            $flat['sku_' . $row['bom_sku_id']][] = $row;
+        } elseif (!empty($row['bom_tht_id'])) {
+            $flat['tht_' . $row['bom_tht_id']][] = $row;
+        } elseif (!empty($row['bom_smd_id'])) {
+            $flat['smd_' . $row['bom_smd_id']][] = $row;
+        }
+    }
+
+    // Active SKU BOMs (lowest id wins, same rule as the flat SKU export)
+    $skuBom = $MsaDB->query(
+        "SELECT sku_id, MIN(id) AS bom_id FROM bom__sku WHERE isActive = 1 GROUP BY sku_id",
+        \PDO::FETCH_ASSOC
+    );
+    $skuBomByDevice = [];
+    foreach ($skuBom as $row) $skuBomByDevice[$row['sku_id']] = $row['bom_id'];
+
+    /**
+     * Counts total SMD quantity for a BOM node.
+     * SMD appear only inside THT BOMs, so SKU -> THT -> SMD and SKU -> SKU -> ... paths
+     * have to be expanded recursively, multiplying quantities on the way down.
+     */
+    $countSmd = function ($type, $deviceId, $multiplier, $visited = []) use (&$countSmd, &$flat, &$skuBomByDevice, &$thtDefaultBom, &$thtFallbackBom) {
+        $key = $type . '_' . $deviceId;
+        if (isset($visited[$key])) return 0; // cycle guard
+        $visited[$key] = true;
+
+        if ($type === 'sku') {
+            $bomId = $skuBomByDevice[$deviceId] ?? null;
+            $rows = $bomId ? ($flat['sku_' . $bomId] ?? []) : [];
+        } else {
+            $bomId = $thtDefaultBom[$deviceId] ?? null;
+            if (!$bomId) $bomId = $thtFallbackBom[$deviceId] ?? null;
+            $rows = $bomId ? ($flat['tht_' . $bomId] ?? []) : [];
+        }
+
+        $total = 0.0;
+        foreach ($rows as $row) {
+            $qty = (float)$row['quantity'] * $multiplier;
+
+            if (!empty($row['smd_id'])) {
+                // Leaf: SMD board used by this BOM
+                $total += $qty;
+            } elseif (!empty($row['sku_id'])) {
+                $total += $countSmd('sku', $row['sku_id'], $qty, $visited);
+            } elseif (!empty($row['tht_id'])) {
+                $total += $countSmd('tht', $row['tht_id'], $qty, $visited);
+            }
+        }
+        return $total;
+    };
+
+    // 3. Build the sheet payload
+    $devices = $MsaDB->query(
+        "SELECT id, name FROM list__sku WHERE isActive = 1 AND name NOT LIKE '%_INTER' ORDER BY name ASC",
+        \PDO::FETCH_ASSOC
+    );
+
+    $result = [
+        ["SKU", "Ilość SMD"]
+    ];
+
+    foreach ($devices as $device) {
+        $smdQty = $countSmd('sku', $device['id'], 1.0);
+        $result[] = [
+            $device['name'],
+            round($smdQty, 4)
+        ];
+    }
+
+    // 4. Write to Google Sheet
+    $spreadsheetId = '1dVUCdqrqaMKBEN_ol75SjiFODKelDKX0fqRaO94_ydM';
+    $sheetName = 'ds_php_bom_count_smd';
+
+    if ($googleSheets->writeToSheet($spreadsheetId, $sheetName, '', $result)) {
+        echo "Successfully updated Google Sheet.\n";
+    } else {
+        throw new Exception("Failed to write data to Google Sheets");
+    }
+
+} catch (Exception $e) {
+    echo "Error occurred: " . $e->getMessage() . "\n";
+} finally {
+    $locker->unlock();
+}

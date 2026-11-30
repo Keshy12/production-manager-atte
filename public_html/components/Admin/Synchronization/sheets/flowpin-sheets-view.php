@@ -70,6 +70,9 @@ if (!isset($_SESSION['isAdmin']) || $_SESSION['isAdmin'] !== true) {
                                     <button class="btn btn-sm btn-primary btn-block mb-2" id="sendBomFlatSkuToGS">
                                         <i class="bi bi-upc mr-1"></i>BOM_FLAT_SKU
                                     </button>
+                                    <button class="btn btn-sm btn-primary btn-block mb-2" id="sendBomCountSmdToGS">
+                                        <i class="bi bi-hash mr-1"></i>BOM_COUNT_SMD
+                                    </button>
                                 </div>
                             </div>
                         </div>

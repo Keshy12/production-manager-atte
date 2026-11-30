@@ -133,4 +133,22 @@ function bindGoogleSheetsHandlers() {
             }
         });
     });
+
+    $("#sendBomCountSmdToGS").click(function(){
+        $(this).prop("disabled", true);
+
+        $.ajax({
+            type: "POST",
+            url: "/atte_ms_new/src/cron/bom-count-smd-gs-upload.php",
+            data: {},
+            success: function(data) {
+                alert("BOM_COUNT_SMD: " + data);
+                $("#sendBomCountSmdToGS").prop("disabled", false);
+            },
+            error: function() {
+                alert("An error occurred while trying to send BOM_COUNT_SMD to Google Sheets.");
+                $("#sendBomCountSmdToGS").prop("disabled", false);
+            }
+        });
+    });
 }
