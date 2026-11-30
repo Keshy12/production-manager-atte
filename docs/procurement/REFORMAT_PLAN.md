@@ -486,6 +486,7 @@ Filled in once, applied to every page.
 | Render | CLI (`php tests/p4-smoke.php`): widok listy + karta dostawcy | OK — brak warningów PHP, oba widoki wyrenderowane | 2026-11-30 |
 | JS (jsdom) | `node tests/jsdom/p4-list.js` — kafelki, segmenty, wyszukiwarka, pager, odświeżanie, wyczyść filtry | OK — 18/18; każdy przycisk wysyła oczekiwane żądanie (to wyłapało dwa realne defekty) | 2026-11-30 |
 | JS (jsdom) | `node tests/jsdom/p4-edit.js` — podsumowania kart, przycisk zapisu, submit, alert o błędzie, osoby kontaktowe, lista artykułów | OK — 24/24 | 2026-11-30 |
+| Summary parity | `node tests/jsdom/p4-summary-parity.js` — `prx_card_summary()` (PHP) vs `PurchaseUI.cardSummary()` (JS) dla 11 list elementów | OK — HTML i tooltip identyczne (test wyłapał rozjazd: PHP zostawiał znaki nowej linii w wartości, JS je spinał — PHP używa teraz `prx_summary_one_line()`) | 2026-11-30 |
 | UI smoke | list → filter → search → paginate → edit → add contact → toggle → vendor-parts modal | ⛔ do wykonania w przeglądarce | — |
 | Regression | vendor data unchanged after save; `isActive` honoured on create | ⛔ do wykonania w przeglądarce (CLI: potwierdzone na poziomie repozytorium) | — |
 | Port test | page served on a non-default port → list/edit links still work | ⛔ do wykonania w przeglądarce (kod: adresy z serwera + adres endpointu z adresu skryptu) | — |
@@ -1190,6 +1191,7 @@ a separate bug-fix pass.
 | 2026-11-30 | P4 | Dokumentacja modułu i klas odświeżona (pliki strony, `Vendor`, `VendorRepository`, `VendorSupplierRepository`) | `docs/code/MODULES.md`, `docs/code/CLASSES.md` | — | `c5c592d` |
 | 2026-11-30 | P4 | Plan: zaznaczone pozycje P4.2–P4.4, 35 wierszy rejestru §7, hotfixy H4/H5, faza 2 w §5.2, 6 wierszy w §8 | `docs/procurement/REFORMAT_PLAN.md` | — | `e23c2de` |
 | 2026-11-30 | P4 | Drobne: usunięty nieużywany `$vrEsc` w widoku; przełącznik statusu osoby kontaktowej nie jest już ignorowany przy zapisie (status idzie razem z danymi, gdy flaga jest podana) | `Vendors/edit/vendor-edit-view.php`, `Vendors/supplier-update.php`, `class-vendorsupplierrepository.php`, `tests/p4-smoke.php` | `php tests/p4-smoke.php` — 3 nowe asercje statusu osoby | `99d96e5`, `39f3825` |
+| 2026-11-30 | P4 | Test zgodności podsumowania karty PHP↔JS (`tests/p4-summary-parity.js`) — wyłapał rozjazd: PHP zostawiał znaki nowej linii w wartości, JS je spinał | `tests/p4-summary.php`, `tests/jsdom/p4-summary-parity.js`, `_shared/purchase-format.php` | `node tests/jsdom/p4-summary-parity.js` — 22/22 | `ed9d80c` |
 
 ---
 
