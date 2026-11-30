@@ -481,59 +481,65 @@
         // Events
         // ============================================================
         bindEvents: function () {
+            // UWAGA: w handlerach delegowanych `this` = kliknięty element
+            // (jQuery tak ustawia), a logika strony żyje w ProducersPage.
+            // Nie wolno używać tu `.bind(this)` — nadpisałoby `this`
+            // elementu obiektem strony i `$(this).attr(...)` zwracałoby
+            // undefined (wszystkie przyciski poza „Odśwież" milczały).
+
             // Status switches (tiles and toolbar buttons alike): flip one, keep
             // at least one lit.
             $('#producersView').on('click', '[data-status-flag]', function () {
-                this.toggleStatus($(this).attr('data-status-flag'));
-            }.bind(this));
+                ProducersPage.toggleStatus($(this).attr('data-status-flag'));
+            });
 
             // Second-group tile ("Bez artykułów"): set its dimension; a second
             // click on the lit tile puts just that dimension back to its default.
             $('#prStats').on('click', '.rx-stat[data-dim]', function () {
                 const dim = $(this).attr('data-dim');
                 const value = $(this).attr('data-value');
-                this.setDimension(dim, this.filterState[dim] === value ? this.DEFAULTS[dim] : value);
-            }.bind(this));
+                ProducersPage.setDimension(dim, ProducersPage.filterState[dim] === value ? ProducersPage.DEFAULTS[dim] : value);
+            });
 
             // Toolbar segments: plain set.
             $('.prx-toolbar').on('click', '.rx-seg [data-dim]', function () {
-                this.setDimension($(this).attr('data-dim'), $(this).attr('data-value'));
-            }.bind(this));
+                ProducersPage.setDimension($(this).attr('data-dim'), $(this).attr('data-value'));
+            });
 
             // Search: short delay so we don't query on every keystroke; Enter
             // sends immediately.
             $('#prFilterSearch').on('input', function () {
-                clearTimeout(this.searchTimer);
-                this.searchTimer = setTimeout(this.filtersChanged.bind(this), this.SEARCH_DEBOUNCE_MS);
-            }.bind(this)).on('keydown', function (e) {
+                clearTimeout(ProducersPage.searchTimer);
+                ProducersPage.searchTimer = setTimeout(function () { ProducersPage.filtersChanged(); }, ProducersPage.SEARCH_DEBOUNCE_MS);
+            }).on('keydown', function (e) {
                 if (e.key === 'Enter') {
                     e.preventDefault();
-                    this.filtersChanged();
+                    ProducersPage.filtersChanged();
                 }
-            }.bind(this));
+            });
 
             // Refresh keeps the current page.
-            $('#prRefresh').on('click', function () { this.loadList(); }.bind(this));
+            $('#prRefresh').on('click', function () { ProducersPage.loadList(); });
 
             // One reset for the link in the results line and the empty state.
-            $('#prClear').on('click', this.resetFilters.bind(this));
-            $('#prStatus').on('click', '.js-clear-filters', this.resetFilters.bind(this));
-            $('#prStatus').on('click', '.js-list-retry', function () { this.loadList(); }.bind(this));
+            $('#prClear').on('click', function () { ProducersPage.resetFilters(); });
+            $('#prStatus').on('click', '.js-clear-filters', function () { ProducersPage.resetFilters(); });
+            $('#prStatus').on('click', '.js-list-retry', function () { ProducersPage.loadList(); });
 
             // Pagers (top and bottom share the same handlers).
             $('#prPaginationTop, #prPaginationBottom').on('click', '.prx-page-btn', function () {
-                const pages = this.totalCount ? Math.max(1, Math.ceil(this.totalCount / this.itemsPerPage)) : 1;
+                const pages = ProducersPage.totalCount ? Math.max(1, Math.ceil(ProducersPage.totalCount / ProducersPage.itemsPerPage)) : 1;
                 const fromBottom = $(this).closest('#prPaginationBottom').length > 0;
                 const act = $(this).attr('data-action');
-                if (act === 'first')     { this.goToPage(1, fromBottom); }
-                else if (act === 'prev') { this.goToPage(this.currentPage - 1, fromBottom); }
-                else if (act === 'next') { this.goToPage(this.currentPage + 1, fromBottom); }
-                else if (act === 'last') { this.goToPage(pages, fromBottom); }
-            }.bind(this));
+                if (act === 'first')     { ProducersPage.goToPage(1, fromBottom); }
+                else if (act === 'prev') { ProducersPage.goToPage(ProducersPage.currentPage - 1, fromBottom); }
+                else if (act === 'next') { ProducersPage.goToPage(ProducersPage.currentPage + 1, fromBottom); }
+                else if (act === 'last') { ProducersPage.goToPage(pages, fromBottom); }
+            });
             $('#prPaginationTop, #prPaginationBottom').on('click', '.prx-page-item', function (e) {
                 e.preventDefault();
-                this.goToPage(parseInt($(this).attr('data-page'), 10) || 1, $(this).closest('#prPaginationBottom').length > 0);
-            }.bind(this));
+                ProducersPage.goToPage(parseInt($(this).attr('data-page'), 10) || 1, $(this).closest('#prPaginationBottom').length > 0);
+            });
         },
     };
 
