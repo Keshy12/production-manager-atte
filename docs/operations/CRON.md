@@ -375,7 +375,7 @@ Counts, for every **active SKU** (excluding names ending in `_INTER`), which SMD
 The tab is written with `valueInputOption = 'RAW'` so the `\n` separators stay as in-cell line breaks.
 
 **Formatting** (re-applied on every run via `GoogleSheets::batchUpdate()`):
-- grey, bold, centered header; header row and `SKU` column frozen; filter buttons on the header
+- grey, bold, centered header; header row and `SKU` column frozen
 - fixed column widths; all cells top-aligned; `Opis` clipped, `Typy SMD` wrapped
 - thin grey line between SKU rows; every other SKU row shaded light grey
 - shading is a conditional format rule (`=($A2<>"")*ISEVEN(ROW())`, no argument separators so it works in the Polish locale). Existing rules on the tab are deleted first (`GoogleSheets::getConditionalFormatCount()`), so rules never stack up between runs. **Note:** any rule added by hand on this tab is removed by the next run.

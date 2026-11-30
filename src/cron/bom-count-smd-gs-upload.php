@@ -259,10 +259,6 @@ try {
         'bottom' => ['style' => 'SOLID', 'color' => ['red' => 0.8, 'green' => 0.8, 'blue' => 0.8]]
     ]];
 
-    // Filter buttons on the header
-    $requests[] = ['setBasicFilter' => [
-        'filter' => ['range' => ['sheetId' => $sheetId, 'startRowIndex' => 0, 'startColumnIndex' => 0, 'endColumnIndex' => 5]]
-    ]];
 
     // Alternating SKU shading - replace existing rules instead of stacking a new one every run
     $existingRules = $googleSheets->getConditionalFormatCount($spreadsheetId, $sheetId);
