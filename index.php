@@ -178,7 +178,10 @@ switch ($request) {
         // real files under components/ are served directly. See
         // AGENTS.md "AJAX endpoints (component-side)".
         requireAdmin();
-        includeWithVariables($headerDir, array('title' => 'Edytuj producenta'));
+        // Tytuł karty zależy od trybu: „Dodaj producenta" przy tworzeniu,
+        // „Edytuj producenta" przy edycji (B42).
+        $producerTitle = ((int)($_GET['id'] ?? 0)) > 0 ? 'Edytuj producenta' : 'Dodaj producenta';
+        includeWithVariables($headerDir, array('title' => $producerTitle));
         require $componentsDir . '/Admin/Purchase/Producers/edit/producer-edit-view.php';
         break;
     case 'admin/purchase/vendor-parts':

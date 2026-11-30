@@ -608,8 +608,14 @@
 /* ID w kolumnie z cyframi o stałej szerokości. */
 .pre-page #prVpTable td.pr-vp-col-id,
 .pre-page #prVpTable th.pr-vp-col-id {
+    width: 70px;
     font-variant-numeric: tabular-nums;
     color: var(--rx-faint);
+}
+/* Kolumna komentarza — szersza, bo treść bywa wielolinijkowa. */
+.pre-page #prVpTable th.pr-vp-col-comment,
+.pre-page #prVpTable td.pr-vp-col-comment {
+    min-width: 180px;
 }
 /* Nieaktywne wiersze: cichy, lekko zszarzały wiersz z szarą krawędzią
    po lewej — ten sam język co na listach dostawców i artykułów. */
@@ -618,6 +624,20 @@
 .pre-page #prVpTable tr.pr-vp-row--inactive:hover > td { background: #f0f3f7; }
 .pre-page #prVpTable tr.pr-vp-row--inactive > td:first-child {
     box-shadow: inset 3px 0 0 #cfd8e3;
+}
+
+
+/* ---- Alert formularza ------------------------------------------------ */
+/* Alert jest tworzony przez JS (raz, potem podmieniany) i startuje
+   ukryty — bez atrybutu style, żeby nie było inline style'ów w
+   generowanym HTML-u. */
+.pre-page .pre-form-alert.is-hidden { display: none; }
+
+/* Podsumowanie karty działa jak przycisk (rozwija kartę), więc musi
+   mieć widoczny fokus klawiaturowy. */
+.pre-page .pre-card-summary[role="button"]:focus-visible {
+    outline: 2px solid var(--rx-accent);
+    outline-offset: 2px;
 }
 
 
