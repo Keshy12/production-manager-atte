@@ -823,7 +823,7 @@ reformat and each one is a self-contained diff.
 
 | # | Page | Defect | Bug ID | Severity | Est. |
 |---|------|--------|--------|----------|------|
-| H1 | P7 | `self::` called at global scope → **fatal error** on the email-drafts list page | B01 | S1 | S |
+| H1 | P7 | `self::` called at global scope → **fatal error** on the email-drafts list page | B01 | S1 | **done** `371d472` |
 | H2 | P3 | `vendor-part-pack-add.php` + `vendor-part-comment.php` have **no method gate — a GET mutates data** | B02, B03 | S1 | S |
 | H3 | P2 | Deep pagination returns empty pages past ~5 and silently resets to page 1 | B21 | S1 | M |
 | H4 | P4/P5/P6 | `isActive` silently dropped on CREATE (3 pages) | B10, B11, B12 | S1 | S |
@@ -889,7 +889,7 @@ Status column: `☐` = open. Tick when fixed and note the commit.
 
 | # | Page | Location | What happens | Suggested fix | Status |
 |---|------|----------|--------------|---------------|--------|
-| B01 | P7 | `email-drafts-view.php:434,437` | `self::ed_vendor_chip(...)` called at global scope → **PHP fatal** `Cannot access "self" when no class scope is active`. Trigger: a vendor points at a draft that is not the global default | drop `self::` / move the helper to a class | ☐ |
+| B01 | P7 | `email-drafts-view.php:434,437` | `self::ed_vendor_chip(...)` called at global scope → **PHP fatal** `Cannot access "self" when no class scope is active`. Trigger: a vendor points at a draft that is not the global default | drop `self::` / move the helper to a class | ☑ `371d472` |
 | B02 | P3 | `vendor-part-pack-add.php`, `vendor-part-comment.php` | **no method gate** — a GET request mutates data (pack list / comment). They are POST-only only by accident of `.htaccess` | add the POST gate | ☐ |
 | B03 | P3 | `cart-active-docs.php` | **no method gate** — a GET returns the document set | add the POST gate | ☐ |
 | B04 | P5 (and every page using the same helper) | `producers-view.js:253-254,272` | `esc()` escapes `& < >` but **not `"`** → a producer name containing a quote breaks out of the `title="…"` attribute (**XSS**) | use the existing `escAttr()` (`close-po.js:29`) everywhere | ☐ |
