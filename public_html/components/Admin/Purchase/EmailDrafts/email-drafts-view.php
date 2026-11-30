@@ -431,10 +431,10 @@ if (!function_exists('ed_vendor_chip')) {
                     if ($defaultKey === null) {
                         $chips = '';
                         if ($d->appliesTo !== 'po' && $usage['rfqCount'] > 0) {
-                            $chips .= self::ed_vendor_chip('RFQ', $usage['rfqCount'], $d->name);
+                            $chips .= ed_vendor_chip('RFQ', $usage['rfqCount'], $d->name);
                         }
                         if ($d->appliesTo !== 'rfq' && $usage['poCount'] > 0) {
-                            $chips .= self::ed_vendor_chip('PO', $usage['poCount'], $d->name);
+                            $chips .= ed_vendor_chip('PO', $usage['poCount'], $d->name);
                         }
                         $defaultBadge = '<span class="text-muted">—</span>' . $chips;
                     }
