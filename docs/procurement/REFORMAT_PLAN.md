@@ -477,8 +477,8 @@ Filled in once, applied to every page.
 
 | Check | Command / manual step | Result | Date |
 |-------|------------------------|--------|------|
-| Syntax | `php -l` on each touched file | OK — 16 plików PHP (widoki, partials, 7 endpointów, 2 klasy, 3 skrypty testowe) | 2026-11-30 |
-| JS syntax | `node --check` on each touched JS file | OK — 7 plików JS (6 strony + `_shared/purchase-helpers.js`) | 2026-11-30 |
+| Syntax | `php -l` on each touched file | OK — 24 pliki PHP (widoki + partials, 7 endpointów, 2 klasy, `_shared`, 3 skrypty testowe) | 2026-11-30 |
+| JS syntax | `node --check` on each touched JS file | OK — 10 plików JS (6 plików strony + `_shared/purchase-helpers.js` + 2 harnessy + README) | 2026-11-30 |
 | Static checks | `grep -rn "\bvar\s" …/Vendors/` · `grep -rn 'style="' …/Vendors/` · `grep -rn "SELECT\|INSERT\|UPDATE\|DELETE" …/Vendors/` | OK — 0 `var`, 0 inline `style` (2 trafienia to `data-style="rx-picker-btn"` dla bootstrap-select), 0 zapytań SQL w komponentach (trafienia w komentarzach) | 2026-11-30 |
 | Repository | CLI (`php tests/p4-smoke.php`): `create()` z `isActive=false` → `update()` → `update()` na nieistniejącym id → osoby kontaktowe `create()`/`update()` (wszystko w transakcji, `ROLLBACK`) | OK — `isActive=0` zapisany, `update()` na brakującym id → `false`, `update()` osoby na brakującym id → `false` | 2026-11-30 |
 | Endpoints | POST bez sesji admina → 7 endpointów P4 | OK — `403` + `{"success":false,"error":"Brak uprawnień"}`, nagłówek `X-Content-Type-Options: nosniff`; **uwaga**: GET na endpoint zwraca 404 routera (reguła `.htaccess` blokuje pliki `.php` poza `index.php`), więc „GET → 405 JSON" jest nieosiągalne w obecnym `.htaccess` | 2026-11-30 |
@@ -1188,6 +1188,8 @@ a separate bug-fix pass.
 | 2026-11-30 | P4 | Dostawcy: karta dostawcy podzielona na shell + partiali + 4 moduły JS; osoby kontaktowe aktualizowane w miejscu (bez przeładowania strony) | `Vendors/edit/**`, `Vendors/supplier-list.php` | `php -l` ×16, `node --check` ×7, `node tests/jsdom/p4-edit.js` (24/24) | `056deed` |
 | 2026-11-30 | P4 | Harness weryfikacyjny P4 w repo (`tests/p4-smoke.php`, `tests/p4-render.php`, `tests/jsdom/*.js`) — wyłapał dwa realne defekty (segment filtra nic nie robił; `title=` z `esc()` przerywał się na cudzysłowie) | `tests/**`, `.gitignore` | `node tests/jsdom/p4-list.js`, `node tests/jsdom/p4-edit.js` | `815796f` |
 | 2026-11-30 | P4 | Dokumentacja modułu i klas odświeżona (pliki strony, `Vendor`, `VendorRepository`, `VendorSupplierRepository`) | `docs/code/MODULES.md`, `docs/code/CLASSES.md` | — | `c5c592d` |
+| 2026-11-30 | P4 | Plan: zaznaczone pozycje P4.2–P4.4, 35 wierszy rejestru §7, hotfixy H4/H5, faza 2 w §5.2, 6 wierszy w §8 | `docs/procurement/REFORMAT_PLAN.md` | — | `e23c2de` |
+| 2026-11-30 | P4 | Drobne: usunięty nieużywany `$vrEsc` w widoku; przełącznik statusu osoby kontaktowej nie jest już ignorowany przy zapisie (status idzie razem z danymi, gdy flaga jest podana) | `Vendors/edit/vendor-edit-view.php`, `Vendors/supplier-update.php`, `class-vendorsupplierrepository.php`, `tests/p4-smoke.php` | `php tests/p4-smoke.php` — 3 nowe asercje statusu osoby | `99d96e5`, `39f3825` |
 
 ---
 
