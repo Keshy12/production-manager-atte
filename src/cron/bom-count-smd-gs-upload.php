@@ -133,90 +133,156 @@ try {
         $outSmd[$row['id']] = $sum;
     }
 
-    // 3. Build the payloads
-    //    Summary tab: one row per SKU
-    //    Detail tab: one row per SKU x SMD pair (sortable / filterable / pivot-ready)
+    // 3. Build the sheet payload: one row per SKU
     $devices = $MsaDB->query(
         "SELECT id, name, description FROM list__sku WHERE isActive = 1 AND name NOT LIKE '%_INTER' ORDER BY name ASC",
         \PDO::FETCH_ASSOC
     );
 
-    $summaryRows = [
+    $formatQty = function ($value) {
+        return rtrim(rtrim(number_format($value, 4, '.', ''), '0'), '.');
+    };
+
+    $result = [
         ["SKU", "Opis", "Liczba Typów", "Typy SMD", "Suma komponentów"]
-    ];
-    $detailRows = [
-        ["SKU", "Opis", "SMD", "Ilość SMD", "Komponenty (OUT_SMD)", "Suma komponentów"]
     ];
 
     foreach ($devices as $device) {
         $smd = $countSmd('sku', $device['id'], 1.0);
         if ($smd['total'] <= 0) continue; // SKU without SMD boards is not listed
 
-        // Type breakdown, sorted by quantity desc
+        // Type breakdown: one SMD type per line, sorted by quantity desc.
+        // Each line shows how many of that SMD the SKU needs and how many
+        // components (OUT_SMD) that SMD is built of.
         arsort($smd['types']);
-        $typeNames = [];
+        $types = [];
         $componentsSum = 0.0;
         foreach ($smd['types'] as $smdId => $qty) {
             $name = $smdNames[$smdId] ?? "Unknown SMD ($smdId)";
             $outSmdQty = $outSmd[$smdId] ?? null;
-            $typeNames[] = $name;
-            $pairSum = $outSmdQty === null ? 0.0 : $qty * $outSmdQty;
-            $componentsSum += $pairSum;
-
-            $detailRows[] = [
-                $device['name'],
-                (string)($device['description'] ?? ''),
-                $name,
-                round($qty, 4),
-                $outSmdQty === null ? 'n/d' : round($outSmdQty, 4),
-                round($pairSum, 4)
-            ];
+            $outLabel = $outSmdQty === null ? 'n/d' : $formatQty($outSmdQty);
+            $types[] = $name . ' (' . $formatQty($qty) . ') — komponenty: ' . $outLabel;
+            if ($outSmdQty !== null) $componentsSum += $qty * $outSmdQty;
         }
 
-        $summaryRows[] = [
+        $result[] = [
             $device['name'],
             (string)($device['description'] ?? ''),
             count($smd['types']),
-            implode(', ', $typeNames),
+            implode("\n", $types),
             round($componentsSum, 4)
         ];
     }
 
     // 4. Write to Google Sheet
     $spreadsheetId = '1dVUCdqrqaMKBEN_ol75SjiFODKelDKX0fqRaO94_ydM';
-    $summarySheetName = 'ds_php_bom_count_smd';
-    $detailSheetName = 'ds_php_bom_count_smd_detail';
+    $sheetName = 'ds_php_bom_count_smd';
 
-    $summarySheetId = $googleSheets->ensureSheet($spreadsheetId, $summarySheetName);
-    $detailSheetId = $googleSheets->ensureSheet($spreadsheetId, $detailSheetName);
-    if (!$summarySheetId || !$detailSheetId) {
-        throw new Exception("Failed to prepare Google Sheet tabs");
+    $sheetId = $googleSheets->ensureSheet($spreadsheetId, $sheetName);
+    if ($sheetId === false) {
+        throw new Exception("Failed to prepare Google Sheet tab");
     }
 
-    if (!$googleSheets->writeToSheet($spreadsheetId, $summarySheetName, '', $summaryRows)) {
-        throw new Exception("Failed to write summary to Google Sheets");
-    }
-    if (!$googleSheets->writeToSheet($spreadsheetId, $detailSheetName, '', $detailRows)) {
-        throw new Exception("Failed to write detail to Google Sheets");
+    // RAW keeps the "\n" separators inside the "Typy SMD" cell as in-cell line breaks
+    if (!$googleSheets->writeToSheet($spreadsheetId, $sheetName, '', $result, 'RAW')) {
+        throw new Exception("Failed to write data to Google Sheets");
     }
 
-    // Bold header, frozen first row, sensible column widths, filter row on the detail tab
-    $googleSheets->formatSheet($spreadsheetId, $summarySheetName, $summarySheetId, [
-        0 => 180, // SKU
+    // 5. Readability formatting (re-applied on every run, idempotent)
+    $columnWidths = [
+        0 => 170, // SKU
         1 => 320, // Opis
-        2 => 120, // Liczba Typów
-        3 => 280, // Typy SMD
-        4 => 150, // Suma komponentów
-    ], true, false);
+        2 => 100, // Liczba Typów
+        3 => 330, // Typy SMD
+        4 => 140, // Suma komponentów
+    ];
+    $grey = ['red' => 0.93, 'green' => 0.93, 'blue' => 0.93];
 
-    $googleSheets->formatSheet($spreadsheetId, $detailSheetName, $detailSheetId, [
-        0 => 180, // SKU
-        1 => 320, // Opis
-        2 => 160, // SMD
-        3 => 110, // Ilość SMD
-        4 => 170, // Komponenty (OUT_SMD)
-        5 => 150, // Suma komponentów
-    ], true, true);
+    $requests = [];
+
+    foreach ($columnWidths as $columnIndex => $pixelSize) {
+        $requests[] = ['updateDimensionProperties' => [
+            'range' => ['sheetId' => $sheetId, 'dimension' => 'COLUMNS', 'startIndex' => $columnIndex, 'endIndex' => $columnIndex + 1],
+            'properties' => ['pixelSize' => $pixelSize],
+            'fields' => 'pixelSize'
+        ]];
+    }
+
+    // Header row + SKU column stay visible while scrolling
+    $requests[] = ['updateSheetProperties' => [
+        'properties' => ['sheetId' => $sheetId, 'gridProperties' => ['frozenRowCount' => 1, 'frozenColumnCount' => 1]],
+        'fields' => 'gridProperties.frozenRowCount,gridProperties.frozenColumnCount'
+    ]];
+
+    // All cells: top-aligned (multi-line rows read from the top), clipped by default
+    $requests[] = ['repeatCell' => [
+        'range' => ['sheetId' => $sheetId, 'startColumnIndex' => 0, 'endColumnIndex' => 5],
+        'cell' => ['userEnteredFormat' => ['verticalAlignment' => 'TOP', 'wrapStrategy' => 'CLIP', 'backgroundColor' => ['red' => 1, 'green' => 1, 'blue' => 1]]],
+        'fields' => 'userEnteredFormat.verticalAlignment,userEnteredFormat.wrapStrategy,userEnteredFormat.backgroundColor'
+    ]];
+
+    // "Typy SMD": wrap so every SMD type is visible on its own line
+    $requests[] = ['repeatCell' => [
+        'range' => ['sheetId' => $sheetId, 'startRowIndex' => 1, 'startColumnIndex' => 3, 'endColumnIndex' => 4],
+        'cell' => ['userEnteredFormat' => ['wrapStrategy' => 'WRAP']],
+        'fields' => 'userEnteredFormat.wrapStrategy'
+    ]];
+
+    // Numeric columns centered
+    $requests[] = ['repeatCell' => [
+        'range' => ['sheetId' => $sheetId, 'startColumnIndex' => 2, 'endColumnIndex' => 3],
+        'cell' => ['userEnteredFormat' => ['horizontalAlignment' => 'CENTER']],
+        'fields' => 'userEnteredFormat.horizontalAlignment'
+    ]];
+    $requests[] = ['repeatCell' => [
+        'range' => ['sheetId' => $sheetId, 'startColumnIndex' => 4, 'endColumnIndex' => 5],
+        'cell' => ['userEnteredFormat' => ['horizontalAlignment' => 'CENTER']],
+        'fields' => 'userEnteredFormat.horizontalAlignment'
+    ]];
+
+    // Header: bold, grey background, centered
+    $requests[] = ['repeatCell' => [
+        'range' => ['sheetId' => $sheetId, 'startRowIndex' => 0, 'endRowIndex' => 1, 'startColumnIndex' => 0, 'endColumnIndex' => 5],
+        'cell' => ['userEnteredFormat' => [
+            'textFormat' => ['bold' => true],
+            'backgroundColor' => ['red' => 0.74, 'green' => 0.74, 'blue' => 0.74],
+            'horizontalAlignment' => 'CENTER',
+            'verticalAlignment' => 'MIDDLE'
+        ]],
+        'fields' => 'userEnteredFormat.textFormat.bold,userEnteredFormat.backgroundColor,userEnteredFormat.horizontalAlignment,userEnteredFormat.verticalAlignment'
+    ]];
+
+    // Thin line under every SKU row so multi-line rows are easy to tell apart
+    $requests[] = ['updateBorders' => [
+        'range' => ['sheetId' => $sheetId, 'startRowIndex' => 0, 'endRowIndex' => count($result), 'startColumnIndex' => 0, 'endColumnIndex' => 5],
+        'innerHorizontal' => ['style' => 'SOLID', 'color' => ['red' => 0.8, 'green' => 0.8, 'blue' => 0.8]],
+        'bottom' => ['style' => 'SOLID', 'color' => ['red' => 0.8, 'green' => 0.8, 'blue' => 0.8]]
+    ]];
+
+    // Filter buttons on the header
+    $requests[] = ['setBasicFilter' => [
+        'filter' => ['range' => ['sheetId' => $sheetId, 'startRowIndex' => 0, 'startColumnIndex' => 0, 'endColumnIndex' => 5]]
+    ]];
+
+    // Alternating SKU shading - replace existing rules instead of stacking a new one every run
+    $existingRules = $googleSheets->getConditionalFormatCount($spreadsheetId, $sheetId);
+    for ($i = (int)$existingRules - 1; $i >= 0; $i--) {
+        $requests[] = ['deleteConditionalFormatRule' => ['sheetId' => $sheetId, 'index' => $i]];
+    }
+    $requests[] = ['addConditionalFormatRule' => [
+        'index' => 0,
+        'rule' => [
+            'ranges' => [['sheetId' => $sheetId, 'startRowIndex' => 1, 'startColumnIndex' => 0, 'endColumnIndex' => 5]],
+            'booleanRule' => [
+                'condition' => ['type' => 'CUSTOM_FORMULA', 'values' => [['userEnteredValue' => '=($A2<>"")*ISEVEN(ROW())']]],
+                'format' => ['backgroundColor' => $grey]
+            ]
+        ]
+    ]];
+
+    if (!$googleSheets->batchUpdate($spreadsheetId, $requests)) {
+        throw new Exception("Data written, but failed to apply sheet formatting");
+    }
 
     echo "Successfully updated Google Sheet.\n";
 

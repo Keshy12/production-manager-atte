@@ -161,80 +161,47 @@ class GoogleSheets
     }
 
     /**
-    * Formats a tab: column widths, bold + frozen header row, optional filter row.
+    * Returns how many conditional format rules a tab currently has.
+    * Needed to replace (not stack) rules on every run, since writeToSheet()
+    * clears values only and leaves formatting rules in place.
     * @param string $spreadsheetId
-    * @param string $sheetName
     * @param int $sheetId
-    * @param array $columnWidths [columnIndex => pixelSize]
-    * @param bool $freezeHeader freeze the first row
-    * @param bool $autoFilter add a filter row under the header
+    * @return int|bool Rule count, or false on failure.
+    */
+    function getConditionalFormatCount($spreadsheetId = '', $sheetId = 0) {
+        try {
+            foreach ($this -> service -> spreadsheets -> get($spreadsheetId) -> getSheets() as $sheet) {
+                if ($sheet -> getProperties() -> getSheetId() === $sheetId) {
+                    return count((array) $sheet -> getConditionalFormats());
+                }
+            }
+            return 0;
+        } catch(\Exception $e) {
+            if( 401 == $e -> getCode() ) {
+                $OAuth = new GoogleOAuth();
+                $OAuth -> regenerateToken();
+                $arr_token = (array) $OAuth -> get_access_token();
+                $client = $this -> getClient($arr_token);
+                $this -> service = new \Google_Service_Sheets($client);
+                return $this -> getConditionalFormatCount($spreadsheetId, $sheetId);
+            } else {
+                print_r($e -> getMessage());
+                return false;
+            }
+        }
+    }
+
+    /**
+    * Sends raw spreadsheets.batchUpdate requests (formatting, filters, rules...).
+    * @param string $spreadsheetId
+    * @param array $requests list of request arrays, e.g. [['repeatCell' => [...]], ...]
     * @return bool
     */
-    function formatSheet($spreadsheetId = '', $sheetName = '', $sheetId = 0, $columnWidths = [], $freezeHeader = true, $autoFilter = false) {
+    function batchUpdate($spreadsheetId = '', $requests = []) {
+        if (empty($requests)) return true;
         try {
-            $requests = [];
-
-            foreach ($columnWidths as $columnIndex => $pixelSize) {
-                $requests[] = new \Google_Service_Sheets_Request([
-                    'updateDimensionProperties' => new \Google_Service_Sheets_UpdateDimensionPropertiesRequest([
-                        'range' => [
-                            'sheetId' => $sheetId,
-                            'dimension' => 'COLUMNS',
-                            'startIndex' => $columnIndex,
-                            'endIndex' => $columnIndex + 1,
-                        ],
-                        'properties' => ['pixelSize' => $pixelSize],
-                        'fields' => 'pixelSize'
-                    ])
-                ]);
-            }
-
-            if ($freezeHeader) {
-                $requests[] = new \Google_Service_Sheets_Request([
-                    'updateSheetProperties' => new \Google_Service_Sheets_UpdateSheetPropertiesRequest([
-                        'properties' => [
-                            'sheetId' => $sheetId,
-                            'gridProperties' => ['frozenRowCount' => 1],
-                        ],
-                        'fields' => 'gridProperties.frozenRowCount'
-                    ])
-                ]);
-            }
-
-            $requests[] = new \Google_Service_Sheets_Request([
-                'repeatCell' => new \Google_Service_Sheets_RepeatCellRequest([
-                    'range' => [
-                        'sheetId' => $sheetId,
-                        'startRowIndex' => 0,
-                        'endRowIndex' => 1,
-                    ],
-                    'cell' => [
-                        'userEnteredFormat' => [
-                            'textFormat' => ['bold' => true],
-                            'wrapStrategy' => 'CLIP',
-                        ],
-                    ],
-                    'fields' => 'userEnteredFormat.textFormat.bold,userEnteredFormat.wrapStrategy'
-                ])
-            ]);
-
-            if ($autoFilter) {
-                $requests[] = new \Google_Service_Sheets_Request([
-                    'setBasicFilter' => new \Google_Service_Sheets_SetBasicFilterRequest([
-                        'filter' => [
-                            'range' => [
-                                'sheetId' => $sheetId,
-                                'startRowIndex' => 0,
-                            ],
-                        ]
-                    ])
-                ]);
-            }
-
-            $batch = new \Google_Service_Sheets_BatchUpdateSpreadsheetRequest();
-            $batch -> setRequests($requests);
+            $batch = new \Google_Service_Sheets_BatchUpdateSpreadsheetRequest(['requests' => $requests]);
             $this -> service -> spreadsheets -> batchUpdate($spreadsheetId, $batch);
-
             return true;
         } catch(\Exception $e) {
             if( 401 == $e -> getCode() ) {
@@ -243,7 +210,7 @@ class GoogleSheets
                 $arr_token = (array) $OAuth -> get_access_token();
                 $client = $this -> getClient($arr_token);
                 $this -> service = new \Google_Service_Sheets($client);
-                return $this -> formatSheet($spreadsheetId, $sheetName, $sheetId, $columnWidths, $freezeHeader, $autoFilter);
+                return $this -> batchUpdate($spreadsheetId, $requests);
             } else {
                 print_r($e -> getMessage());
                 return false;

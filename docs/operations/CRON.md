@@ -362,31 +362,23 @@ Anonymous function `$flattenBom` (lines 40–93) — recursive closure with path
 **File:** `src/cron/bom-count-smd-gs-upload.php`
 
 ### Purpose
-Counts, for every **active SKU** (excluding names ending in `_INTER`), which SMD boards it needs and how many components they carry. Writes two tabs:
-
-**`ds_php_bom_count_smd` — summary, one row per SKU**
+Counts, for every **active SKU** (excluding names ending in `_INTER`), which SMD boards it needs and how many components they carry. Writes one row per SKU to Google Sheet tab `ds_php_bom_count_smd`:
 
 | Column | Meaning |
 |---|---|
 | `SKU` | SKU name |
 | `Opis` | SKU description (`list__sku.description`) |
 | `Liczba Typów` | Number of distinct SMD types used |
-| `Typy SMD` | Comma-separated SMD names, sorted by quantity desc |
+| `Typy SMD` | One line per SMD type: `SMD_NAME (qty) — komponenty: OUT_SMD`, sorted by quantity desc. `OUT_SMD` is the number of components that SMD itself is built of (sum of quantities in that SMD's BOM); `n/d` when the SMD has no BOM |
 | `Suma komponentów` | Total components per one piece of the SKU — `sum over SMD types of (qty × OUT_SMD)` |
 
-**`ds_php_bom_count_smd_detail` — detail, one row per SKU × SMD pair** (filter row enabled)
+The tab is written with `valueInputOption = 'RAW'` so the `\n` separators stay as in-cell line breaks.
 
-| Column | Meaning |
-|---|---|
-| `SKU`, `Opis` | Same as summary |
-| `SMD` | SMD name |
-| `Ilość SMD` | How many of this SMD one SKU needs |
-| `Komponenty (OUT_SMD)` | Components the SMD itself is built of (sum of quantities in that SMD's BOM); `n/d` when the SMD has no BOM |
-| `Suma komponentów` | `Ilość SMD × OUT_SMD` (0 when `n/d`) |
-
-Per SKU, the detail `Suma komponentów` values add up to the summary `Suma komponentów`.
-
-Both tabs get a bold, frozen header row and fixed column widths (`GoogleSheets::formatSheet()`). The detail tab is created on first run if missing (`GoogleSheets::ensureSheet()`).
+**Formatting** (re-applied on every run via `GoogleSheets::batchUpdate()`):
+- grey, bold, centered header; header row and `SKU` column frozen; filter buttons on the header
+- fixed column widths; all cells top-aligned; `Opis` clipped, `Typy SMD` wrapped
+- thin grey line between SKU rows; every other SKU row shaded light grey
+- shading is a conditional format rule (`=($A2<>"")*ISEVEN(ROW())`, no argument separators so it works in the Polish locale). Existing rules on the tab are deleted first (`GoogleSheets::getConditionalFormatCount()`), so rules never stack up between runs. **Note:** any rule added by hand on this tab is removed by the next run.
 
 SKUs without any SMD are skipped (no row written).
 
@@ -408,7 +400,7 @@ Manual — the **BOM_COUNT_SMD** button in `/admin/synchronization/sheets` (BOM 
 ### Outputs
 | Target | Details |
 |---|---|
-| Google Sheet | Spreadsheet `1dVUCdqrqaMKBEN_ol75SjiFODKelDKX0fqRaO94_ydM`, tabs `ds_php_bom_count_smd` (summary) + `ds_php_bom_count_smd_detail` (detail) — full grid overwrite + header formatting |
+| Google Sheet | Spreadsheet `1dVUCdqrqaMKBEN_ol75SjiFODKelDKX0fqRaO94_ydM`, tab `ds_php_bom_count_smd` — full grid overwrite + formatting |
 
 ### Locks
 - **Lock file:** `public_html/var/locks/bom_count_smd_gs_upload.lock`
@@ -687,7 +679,7 @@ Rehearsed on a dev copy of production (3772 receipts / 8939 items / 2690 POs): ~
 | `flowpin-sku-update` | `flowpin.lock` (non-blocking) | `inventory__*`, checkpoints, progress | — (local logs) | Full ERP sync; per-record transactions + checkpoints |
 | `bom-flat-tht-gs-upload` | `bom_flat_tht_gs_upload.lock` | — | `ds_php_bom_flat_tht` (spreadsheet 2) | Recursive BOM flatten, single-level source |
 | `bom-flat-sku-gs-upload` | `bom_flat_sku_gs_upload.lock` | — | `ds_php_bom_flat_sku` (spreadsheet 2) | Recursive BOM flatten, 3-level source path |
-| `bom-count-smd-gs-upload` | `bom_count_smd_gs_upload.lock` | — | `ds_php_bom_count_smd` + `_detail` (spreadsheet 2) | Recursive SKU→THT→SMD expansion; summary per SKU + detail per SKU×SMD |
+| `bom-count-smd-gs-upload` | `bom_count_smd_gs_upload.lock` | — | `ds_php_bom_count_smd` (spreadsheet 2) | Recursive SKU→THT→SMD expansion; SMD types + OUT_SMD + components sum per SKU |
 | `import-procurement-history-from-gsheet` | `procurement_history_import.lock` | `purchase__*`, `list__vendor.default_currency`, `purchase__number_counter` | — (read-only) | One-shot historical migration; safe re-run |
 | `deactivate-empty-vendors` | *(none)* | `list__vendor.isActive`, `list__vendor.comment` | — | One-shot catalogue clean-up; dry-run by default; never overwrites a comment |
 | `migrate-purchase-delivery-schema` | *(none)* | `purchase__delivery*`, `purchase__order_receipt(_item)`, `ref__transfer_group_types`, `purchase__order.state` (legacy cleanup) | — | One-shot, idempotent, `--dry-run`; schema for invoice-driven reception + legacy `in_progress` cleanup |
