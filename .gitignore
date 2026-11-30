@@ -1,5 +1,6 @@
 composer.phar
 /vendor/
+/node_modules/
 
 .env
 /public_html/assets/img/items
@@ -9,6 +10,9 @@ composer.phar
 /public_html/components/tests/*.backup
 /.idea
 /src/cron/logs/
+
+# Testy P4 — lokalna kopia jQuery (ściągana wg tests/jsdom/README.md)
+/tests/jsdom/jquery.min.js
 
 # Schema dumps / DB exports — keep out of the repo, generate fresh from MySQL
 *.sql
