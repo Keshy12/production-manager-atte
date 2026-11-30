@@ -40,6 +40,20 @@ if (!function_exists('prx_esc')) {
     }
 }
 
+if (!function_exists('prx_esc_text')) {
+    /**
+     * Tekst do treści HTML (bez atrybutów).
+     *
+     * Escape'uje tylko `& < >` — dokładnie tak, jak `esc()` w
+     * ../_shared/purchase-helpers.js. Podsumowania kart muszą być
+     * bajt w bajt takie same po obu stronach, a `htmlspecialchars` z
+     * ENT_QUOTES zamieniałoby `"` na `&quot;` (JS tego nie robi).
+     */
+    function prx_esc_text($value): string {
+        return htmlspecialchars((string)($value ?? ''), ENT_NOQUOTES | ENT_SUBSTITUTE);
+    }
+}
+
 if (!function_exists('prx_fmt_qty')) {
     /**
      * Format a float without trailing zeros (e.g. 10.000 -> "10").
@@ -102,7 +116,7 @@ if (!function_exists('prx_summary_missing')) {
      * (prefiks CSS jest różny na każdej stronie: `pre-`, `vxe-`).
      */
     function prx_summary_missing(string $name, string $cssClass = 'pre-sum-missing'): string {
-        return '<span class="' . htmlspecialchars($cssClass, ENT_QUOTES) . '">' . prx_esc($name) . '</span>';
+        return '<span class="' . htmlspecialchars($cssClass, ENT_QUOTES) . '">' . prx_esc_text($name) . '</span>';
     }
 }
 
@@ -111,14 +125,27 @@ if (!function_exists('prx_card_summary')) {
      * Linijka podsumowania zwiniętej karty formularza — jedno źródło
      * prawdy dla formatu (HTML + tooltip).
      *
-     * Każdy element `$items` to:
-     *   ['label' => 'nazwa', 'value' => 'ACME', 'html' => '<strong>ACME</strong>']
-     * - `label` — nazwa pola (pokazywana, gdy pole jest puste, i jako
-     *   prefiks w tooltipie),
-     * - `value` — wartość (pusta = pole puste),
-     * - `html` — opcjonalny gotowy fragment HTML zamiast escapowanej
-     *   wartości (np. nazwa w `<strong>`); wartość musi być wcześniej
-     *   escapowana przez wywołującego.
+     * Każdy element `$items` to opis pola:
+     *   [
+     *     'label'    => 'nazwa',       // nazwa pola
+     *     'kind'     => 'value',       // value | strong | label | unit | status | draft
+     *     'value'    => 'ACME',        // wartość (pusta = pole puste)
+     *     'unitOne'  => 'dzień',       // tylko dla kind = 'unit'
+     *     'unitMany' => 'dni',         // tylko dla kind = 'unit'
+     *     'labelOff' => 'Nieaktywny',  // tylko dla kind = 'status'
+     *     'abbr'     => 'RFQ',         // tylko dla kind = 'draft'
+     *   ]
+     *
+     * Znaczenie `kind`:
+     *   value  — wypełnione pole pokazuje swoją wartość,
+     *   strong — jak value, ale wyróżnione pogrubieniem,
+     *   label  — wypełnione pole pokazuje TYLKO swoją nazwę (długie
+     *            wartości są w tooltipie),
+     *   unit   — wypełnione pole pokazuje „nazwa wartość jednostka"
+     *            (np. „Czas dostawy 5 dni"),
+     *   status — kropka statusu + etykieta (label = stan włączony,
+     *            labelOff = stan wyłączony),
+     *   draft  — „RFQ: Nazwa szablonu ★" (abbr = skrót typu dokumentu).
      *
      * Zwraca parę [html, tooltip] — html idzie do strony, tooltip do
      * atrybutu `title`. Format jest bajt w bajt taki sam jak
@@ -131,14 +158,57 @@ if (!function_exists('prx_card_summary')) {
         $titleParts = [];
         foreach ($items as $item) {
             $label = (string)($item['label'] ?? '');
+            $kind  = (string)($item['kind'] ?? 'value');
             $value = trim((string)($item['value'] ?? ''));
+
+            if ($kind === 'status') {
+                $on = ($value === '1' || $value === 'true');
+                $htmlParts[]  = '<span class="vxe-sum-dot ' . ($on ? 'is-on' : 'is-off') . '" aria-hidden="true"></span>'
+                              . ($on ? $label : (string)($item['labelOff'] ?? $label));
+                $titleParts[] = $on ? $label : (string)($item['labelOff'] ?? $label);
+                continue;
+            }
+
+            if ($kind === 'draft') {
+                $abbr = (string)($item['abbr'] ?? '');
+                $text = $value === '' ? $abbr . ': brak szablonu' : $abbr . ': ' . $value;
+                $htmlParts[]  = prx_esc_text($text);
+                $titleParts[] = $text;
+                continue;
+            }
+
             if ($value === '') {
                 $htmlParts[]  = prx_summary_missing($label, $cssClass);
                 $titleParts[] = $label . ': —';
                 continue;
             }
-            $htmlParts[]  = isset($item['html']) ? (string)$item['html'] : prx_esc($value);
-            $titleParts[] = $label . ': ' . prx_summary_one_line($value);
+
+            switch ($kind) {
+                case 'strong':
+                    $htmlParts[] = '<strong>' . prx_esc_text($value) . '</strong>';
+                    break;
+                case 'label':
+                    $htmlParts[] = prx_esc_text($label);
+                    break;
+                case 'unit':
+                    $unit = ($value === '1')
+                        ? (string)($item['unitOne'] ?? '')
+                        : (string)($item['unitMany'] ?? '');
+                    $htmlParts[] = prx_esc_text($label . ' ' . $value . ' ' . $unit);
+                    break;
+                default:
+                    $htmlParts[] = prx_esc_text($value);
+                    break;
+            }
+
+            if ($kind === 'unit') {
+                $unit = ($value === '1')
+                    ? (string)($item['unitOne'] ?? '')
+                    : (string)($item['unitMany'] ?? '');
+                $titleParts[] = $label . ': ' . prx_summary_one_line($value . ' ' . $unit);
+            } else {
+                $titleParts[] = $label . ': ' . prx_summary_one_line($value);
+            }
         }
         return [implode($sep, $htmlParts), implode($sep, $titleParts)];
     }

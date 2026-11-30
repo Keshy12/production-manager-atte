@@ -111,13 +111,24 @@
      * Linijka podsumowania zwiniętej karty formularza — ta sama
      * reguła co `prx_card_summary()` w ../_shared/purchase-format.php.
      *
-     * Każdy element `items` to:
-     *   { label: 'nazwa', value: 'ACME', html: '<strong>ACME</strong>' }
-     * - `label` — nazwa pola (pokazywana, gdy pole jest puste, i jako
-     *   prefiks w tooltipie),
-     * - `value` — wartość (pusta = pole puste),
-     * - `html` — opcjonalny gotowy fragment HTML zamiast escapowanej
-     *   wartości; wywołujący musi go wcześniej escapować.
+     * Każdy element `items` to opis pola:
+     *   {
+     *     label:    'nazwa',      // nazwa pola
+     *     kind:     'value',      // value | strong | label | unit | status | draft
+     *     value:    'ACME',       // wartość (pusta = pole puste)
+     *     unitOne:  'dzień',      // tylko dla kind = 'unit'
+     *     unitMany: 'dni',        // tylko dla kind = 'unit'
+     *     labelOff: 'Nieaktywny', // tylko dla kind = 'status'
+     *     abbr:     'RFQ',        // tylko dla kind = 'draft'
+     *   }
+     *
+     * Znaczenie `kind`:
+     *   value  — wypełnione pole pokazuje swoją wartość,
+     *   strong — jak value, ale wyróżnione pogrubieniem,
+     *   label  — wypełnione pole pokazuje TYLKO swoją nazwę,
+     *   unit   — wypełnione pole pokazuje „nazwa wartość jednostka",
+     *   status — kropka statusu + etykieta,
+     *   draft  — „RFQ: Nazwa szablonu ★".
      *
      * Zwraca parę [html, tooltip].
      */
@@ -127,14 +138,53 @@
         const titleParts = [];
         (items || []).forEach(function (item) {
             const label = String(item.label == null ? '' : item.label);
+            const kind = String(item.kind == null ? 'value' : item.kind);
             const value = summaryOneLine(item.value);
+
+            if (kind === 'status') {
+                const on = (value === '1' || value === 'true');
+                const off = item.labelOff === undefined ? label : String(item.labelOff);
+                htmlParts.push('<span class="vxe-sum-dot ' + (on ? 'is-on' : 'is-off') + '" aria-hidden="true"></span>'
+                    + (on ? label : off));
+                titleParts.push(on ? label : off);
+                return;
+            }
+
+            if (kind === 'draft') {
+                const abbr = String(item.abbr == null ? '' : item.abbr);
+                const text = value === '' ? abbr + ': brak szablonu' : abbr + ': ' + value;
+                htmlParts.push(esc(text));
+                titleParts.push(text);
+                return;
+            }
+
             if (value === '') {
                 htmlParts.push(summaryMissing(label, cssClass));
                 titleParts.push(label + ': —');
                 return;
             }
-            htmlParts.push(item.html === undefined ? esc(value) : item.html);
-            titleParts.push(label + ': ' + value);
+
+            if (kind === 'strong') {
+                htmlParts.push('<strong>' + esc(value) + '</strong>');
+            } else if (kind === 'label') {
+                htmlParts.push(esc(label));
+            } else if (kind === 'unit') {
+                const unit = value === '1'
+                    ? String(item.unitOne == null ? '' : item.unitOne)
+                    : String(item.unitMany == null ? '' : item.unitMany);
+                htmlParts.push(esc(label + ' ' + value + ' ' + unit));
+            } else {
+                htmlParts.push(esc(value));
+            }
+
+            if (kind === 'unit') {
+                const unit = value === '1'
+                    ? String(item.unitOne == null ? '' : item.unitOne)
+                    : String(item.unitMany == null ? '' : item.unitMany);
+                titleParts.push(label + ': ' + summaryOneLine(value + ' ' + unit));
+            } else {
+                titleParts.push(label + ': ' + value);
+            }
         });
         return [htmlParts.join(separator), titleParts.join(separator)];
     }

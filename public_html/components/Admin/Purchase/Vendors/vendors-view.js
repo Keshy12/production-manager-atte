@@ -304,7 +304,7 @@
                 '<td class="text-center">' + statusBadge + '</td>' +
                 '<td class="text-center">' +
                     '<a class="btn btn-sm rx-btn-quiet" href="' + this.editBase + id + '"' +
-                       ' title="Edytuj dostawcę „' + label + '”"' +
+                       ' title="Edytuj dostawcę „' + rowLabel + '”"' +
                        ' aria-label="Edytuj dostawcę: ' + rowLabel + '">' +
                     '<i class="bi bi-pencil"></i>' +
                 '</a>' +
@@ -465,7 +465,9 @@
             if (this.listXhr) { this.listXhr.abort(); }
 
             this.setBusy(true);
-            if (this.hasLoadedOnce) { setAlert('', null); }
+            // Pusty komunikat czyści alert (dokumentowana forma helpera
+            // setAlert z assets/layout/header.js).
+            if (this.hasLoadedOnce) { setAlert(''); }
             if (!this.hasLoadedOnce) { this.skeletonHtml(); }
             $('#vrStats').addClass('is-loading');
             this.renderSummary(f);

@@ -691,9 +691,31 @@
 
 /* Szkielety pierwszego wczytania listy artykułów. */
 .vxe-modal .rx-skel-row td { height: 3.1rem; }
+/* Szerokości szkieletów są w CSS, nigdy w atrybutach style. */
+.vxe-modal .vxe-skel--vp-id       { width: 1.5rem; margin: 0 auto; }
+.vxe-modal .vxe-skel--vp-name     { width: 60%; }
+.vxe-modal .vxe-skel--vp-sub      { width: 40%; }
+.vxe-modal .vxe-skel--vp-producer { width: 70%; }
+.vxe-modal .vxe-skel--vp-unit     { width: 3rem; }
+.vxe-modal .vxe-skel--vp-packs    { width: 4rem; }
+.vxe-modal .vxe-skel--vp-comment  { width: 80%; }
 
 
 /* ---- Formularz osoby kontaktowej ----------------------------------- */
+
+/* Alert formularza — domyślnie ukryty (JS pokazuje go przy błędzie).
+   Klasa .is-hidden zamiast atrybutu style="display:none" (B160). */
+.vxe-page .vxe-form-alert.is-hidden { display: none; }
+
+/* Podpowiedź obok przycisku „Dodaj osobę kontaktową" — bez własnego
+   marginesu (był w atrybucie style). */
+.vxe-modal .vxe-toolbar-hint { margin: 0; }
+
+/* Szerokości kolumn tabeli osób kontaktowych — były w atrybutach style
+   przy <th> (B160). */
+.vxe-page .vxe-col-comment { min-width: 160px; }
+.vxe-page .vxe-col-status  { width: 110px; }
+.vxe-page .vxe-col-actions { width: 100px; }
 
 .vxe-modal .vxe-subform {
     margin: 0 0 1rem;
