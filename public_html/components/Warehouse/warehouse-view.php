@@ -5,7 +5,7 @@
  * Ten plik renderuje tylko szkielet strony: nagłówek, liczniki, pasek
  * narzędzi, linijkę wyników i pusty panel listy. Dane pobiera
  * warehouse-view.js z warehouse-table.php, korekty zapisuje
- * correct-warehouse.php (kontrakt: .opencode/warehouse-redesign-contract.md).
+ * correct-warehouse.php (kontrakt: docs/design/warehouse-redesign-contract.md).
  *
  * Dwa zakresy bez przeładowania strony:
  *   - tryb administratora  → wszystkie magazyny,

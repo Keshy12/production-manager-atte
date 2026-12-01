@@ -1,6 +1,6 @@
 # TODO — stan prac i co zostało do zrobienia
 
-Aktualizacja: 2026-11-27. Dokument pozwala ogarnąć stan bez czytania całej
+Aktualizacja: 2026-12-01. Dokument pozwala ogarnąć stan bez czytania całej
 historii branchy. Sekcje: **Zrobione** / **Do zrobienia** (priorytet 1 = 2
 do zrobienia przed wypuszczeniem na produkcję).
 
@@ -67,11 +67,10 @@ do zrobienia przed wypuszczeniem na produkcję).
    (`DROP INDEX`) jest w nagłówku pliku. Na produkcji warto w oknie
    serwisowym — `inventory__sku` ma ~656 tys. wierszy.
 
-2. **Scalenie branchy.** `feature/warehouse-redesign` (przebudowa
-   `/warehouse` + migracja indeksu) i `feature/commissions-scoped-filters`
-   (przebudowa `/commissions`) to osobne gałęzie. Wybrać gałąź docelową
-   (np. `master`) i scalić w kolejności: najpierw warehouse, potem
-   commissions.
+2. **Scalenie do `main`.** Obie przebudowy są już razem na
+   `feature/warehouse-redesign` (commissions + jeden commit palety kolorów +
+   warehouse). Zostało: przejść testy ręczne (pkt 6) i scalić tę gałąź
+   do `main`.
 
 ### Priorytet 2 — dopracowanie
 
@@ -80,9 +79,20 @@ do zrobienia przed wypuszczeniem na produkcję).
    ostateczna do potwierdzenia; wariant alternatywny: pokazywać tylko w
    widoku „Wg magazynów".
 
-4. **Pliki nieśledzone w repo** — `.opencode/` (notatki kontraktu i plan
-   testów ręcznych), `PRODUCT.md`, `.impeccable/` (raport audytu + config).
-   Zdecydować: commit czy usunąć.
+4. ~~**Pliki nieśledzone w repo**~~ — **załatwione (2026-12-01)**, commit
+   na `feature/warehouse-redesign`:
+   - kontrakty → `docs/design/warehouse-redesign-contract.md`,
+     `docs/design/commissions-contract.md`;
+   - plan testów ręcznych → `docs/testing/warehouse-redesign-manual-test.md`
+     (konta testowe jako placeholdery, bez nazwisk pracowników);
+   - raport audytu → `audits/2026-11-26-design-audit.md`;
+   - `PRODUCT.md` zostaje w katalogu głównym — opis produktu dla narzędzi
+     projektowych;
+   - instalacja narzędzia (`.opencode/skills/`, `.opencode/commands/`) i jego
+     stan (`.impeccable/`) zostają lokalnie, dopisane do `.gitignore`;
+   - `RECEIPT_FLOW_SUMMARY.md` usunięty z katalogu głównego (treść jest w
+     `docs/procurement/RECEIPT_INVOICE_FLOW_PLAN.md`), ten plik przeniesiony
+     z katalogu głównego do `docs/TODO.md`.
 
 5. **`/commissions` — dwie rzeczy do potwierdzenia:**
    - podsumowanie pokazuje „22 urządzenia", a w pickerze jest 20 pozycji —
@@ -92,13 +102,13 @@ do zrobienia przed wypuszczeniem na produkcję).
      żądania do serwera), a „Historia" wysyła `device_types[]` do serwera.
      Warto ujednolicić albo opisać w kodzie.
 
-6. **Testy ręczne** — plan krok po kroku: `.opencode/warehouse-redesign-manual-test.md`
+6. **Testy ręczne** — plan krok po kroku: `docs/testing/warehouse-redesign-manual-test.md`
    (25 punktów, w tym test bezpieczeństwa 403). Do przejścia w przeglądarce
    na produkcyjnym koncie admina.
 
 ### Priorytet 3 — jakość całej aplikacji (z audytu)
 
-7. **Trzy rzeczy P1 z audytu** (raport: `.impeccable/audit/`):
+7. **Trzy rzeczy P1 z audytu** (raport: `audits/2026-11-26-design-audit.md`):
    - menu „Admin", „Profil" i dzwonek powiadomień w `header.php` nie mają
      `href` — nie da się do nich dotrzeć klawiaturą; przy okazji w `header.php`
      jest zbędny znacznik `</a>`;

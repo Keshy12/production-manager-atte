@@ -2,7 +2,7 @@
 /**
  * Korekta stanu magazynu — endpoint AJAX dla strony /warehouse.
  *
- * Kontrakt (zamrożony — .opencode/warehouse-redesign-contract.md):
+ * Kontrakt (zamrożony — docs/design/warehouse-redesign-contract.md):
  *   Metoda:    POST, form-encoded (jQuery $.ajax({data: {...}})).
  *   Odpowiedź: application/json; charset=utf-8.
  *

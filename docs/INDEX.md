@@ -51,6 +51,9 @@ Read these documents in order to ramp up efficiently:
 ```
 docs/
 ├── INDEX.md                  ← you are here
+├── TODO.md                   ← current work status and open items (PL)
+├── design/                   ← frozen design contracts (/warehouse, /commissions)
+├── testing/                  ← manual test plans
 ├── system/
 │   ├── ARCHITECTURE.md
 │   ├── CODEBASE_MAP.md

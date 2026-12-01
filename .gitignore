@@ -10,5 +10,11 @@ composer.phar
 /.idea
 /src/cron/logs/
 
+# Local tooling (design tool install + its runtime state) — notes worth keeping
+# live in docs/ and audits/, not here
+/.opencode/skills/
+/.opencode/commands/
+/.impeccable/
+
 # Schema dumps / DB exports — keep out of the repo, generate fresh from MySQL
 *.sql
