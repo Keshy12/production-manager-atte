@@ -28,6 +28,9 @@
     --wh-open-line:   #b9cde6;   /* ramka otwartej grupy (góra i dół) */
     --wh-detail-bg:   #f5f8fc;   /* podwiersze magazynów — jaśniejsze niż nagłówek grupy */
     --wh-detail-line: #dde6f1;
+    /* Krawędź otwartej grupy: ciemniejszy błękit dla szyny z lewej i dolnej
+       linii zamykającej. Element graficzny (nie tekst), kontrast ~3,9:1 do bieli. */
+    --wh-open-edge:   #5b82b3;
     /* Plakietka typu ma stałą szerokość, żeby nazwy stały w jednej linii;
        podwiersze magazynów są wcięte dokładnie o tyle. */
     --wh-tag-w:       3.2rem;
@@ -424,8 +427,12 @@
     padding: 0;
     background: var(--wh-detail-bg);
     border-top: 1px solid var(--wh-detail-line);
-    border-bottom: 1px solid var(--wh-open-line);
+    /* Wyraźna linia zamykająca grupę + szyna z lewej łączą szczegół
+       z wierszem nadrzędnym; następny komponent zaczyna się dopiero pod nią. */
+    border-bottom: 2px solid var(--wh-open-edge);
+    box-shadow: inset 4px 0 0 var(--wh-open-edge);
 }
+.wh-page .wh-row.is-open:not(.wh-row--detail) { box-shadow: inset 4px 0 0 var(--wh-open-edge); }
 .wh-page .wh-row--detail + .wh-row { border-top-color: transparent; }
 .wh-page .wh-row--detail[hidden] { display: none; }
 .wh-page .wh-row--detail:hover { background: var(--wh-detail-bg); }
