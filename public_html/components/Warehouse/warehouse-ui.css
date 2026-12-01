@@ -42,6 +42,10 @@
         minmax(5.5rem, .8fr)   /* Zewnętrzne   */
         minmax(6rem, .9fr)     /* Suma         */
         6.5rem;                /* Akcje        */
+    /* Aktywny filtr typu — plakietka stanu filtra. */
+    --wh-filter-on:      #eaf2fd;
+    --wh-filter-on-line: #b9d0ee;
+    --wh-filter-on-ink:  #14508f;
 }
 
 
@@ -83,8 +87,11 @@
 .wh-page .wh-stat-group { margin-bottom: 1rem; }
 .wh-page .wh-stat-group-head {
     display: flex;
+    /* wrap: podpis grupy musi się złamać na wąskim ekranie — inaczej
+       wyjaśnienie wciska się w kolumnę i wychodzi poza kontener. */
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: .5rem;
+    gap: .35rem .5rem;
     margin: 0 0 .55rem;
     padding: 0 .15rem .35rem;
     border-bottom: 1px solid var(--rx-line);
@@ -124,10 +131,8 @@
 .wh-page .wh-stat--magazines_active { --rx-tone: #c5ccd6; }
 
 /* Kafelki typów: kolor z tokenów .dt--* (header.css). Wybrany kafelek
-   dostaje jasne tło i obramowanie w kolorze typu; „Wszystkie" jest
-   neutralny (atrament strony). */
+   dostaje jasne tło i obramowanie w kolorze typu. */
 .wh-page .wh-type-card { --rx-tone: var(--dt); --rx-tone-soft: var(--dt-soft); }
-.wh-page .wh-type-card--all { --rx-tone: var(--rx-muted); --rx-tone-soft: var(--rx-canvas); }
 .wh-page .wh-type-card .rx-stat-label {
     display: inline-flex;
     align-items: center;
@@ -140,12 +145,72 @@
 .wh-page .wh-type-card:focus-visible { box-shadow: var(--rx-ring); }
 .wh-page .wh-type-card.is-active:focus-visible { box-shadow: inset 0 0 0 1px var(--rx-tone), var(--rx-ring); }
 
+/* Stan filtra typu: „Filtr: brak" (nic nie zaznaczone = nic nie filtrowane)
+   albo lista zaznaczonych typów. Stoi po prawej stronie podpisu grupy, żeby
+   nie walczyć o miejsce z kafelkami. Plakietka i przycisk czyszczenia to
+   jedna grupka — nigdy nie rozjeżdżają się na osobne wiersze. */
+.wh-page .wh-type-state-wrap {
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+    gap: .35rem;
+    margin-left: auto;
+}
+.wh-page .wh-type-state {
+    padding: .12rem .6rem;
+    border: 1px solid var(--rx-line);
+    border-radius: 999px;
+    background: #fff;
+    font-size: .72rem;
+    font-weight: 600;
+    line-height: 1.6;
+    color: var(--rx-ink-2);
+    white-space: nowrap;
+}
+.wh-page .wh-type-state.is-on {
+    border-color: var(--wh-filter-on-line);
+    background: var(--wh-filter-on);
+    color: var(--wh-filter-on-ink);
+}
+
+/* „Wyczyść filtr" — pojawia się tylko przy aktywnym filcu typu. */
+.wh-page .wh-type-clear {
+    display: inline-flex;
+    align-items: center;
+    gap: .3rem;
+    padding: .12rem .55rem;
+    border: 1px solid var(--rx-line);
+    border-radius: 999px;
+    background: #fff;
+    font-size: .72rem;
+    font-weight: 600;
+    line-height: 1.6;
+    color: var(--rx-ink-2);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+}
+.wh-page .wh-type-clear:hover { background: var(--rx-hover); border-color: #cfd8e3; color: var(--rx-ink); }
+.wh-page .wh-type-clear:focus-visible { outline: none; box-shadow: var(--rx-ring); }
+.wh-page .wh-type-clear .bi { font-size: .62rem; }
+/* [hidden] musi wygrać z `display: inline-flex` powyżej. */
+.wh-page .wh-type-clear[hidden] { display: none; }
+
 @media (max-width: 991.98px) {
     .wh-page .wh-mag-stats { flex-basis: 100%; padding-left: 0; border-left: 0; }
 }
 @media (max-width: 575.98px) {
     .wh-page .wh-type-cards { flex-wrap: wrap; }
-    .wh-page .wh-type-card { flex: 1 1 calc(33.333% - .34rem); }
+    /* Cztery kafelki = 2 × 2, nie 3 + 1 sierota. */
+    .wh-page .wh-type-card { flex: 1 1 calc(50% - .25rem); }
+
+    /* Podpis grupy na wąskim ekranie: etykieta i stan filtru w pierwszym
+       rzędzie, wyjaśnienie (długi tekst) pod nimi, na całą szerokość.
+       Bez tego tekst wciska się w kolumnę kilkudziesięciu pikseli
+       i rozbiega się na sześć wierszy. */
+    .wh-page .wh-stat-group-label { order: 1; white-space: nowrap; }
+    .wh-page .wh-type-state-wrap { order: 2; }
+    .wh-page .wh-stat-group-hint { order: 3; flex: 1 1 100%; }
 }
 
 

@@ -108,6 +108,8 @@ $(document).ready(function () {
     const $listBody = $('#whListBody');
     const $scopeChip = $('#whScopeChip');
     const $stats = $('#whStats');
+    const $typeState = $('#whTypeState');
+    const $typeClear = $('#whTypeClear');
     const $search = $('#whSearch');
     const $magazine = $('#whMagazine');
     const $components = $('#whComponents');
@@ -295,15 +297,27 @@ $(document).ready(function () {
         });
     }
 
-    // Kafelki typów: „Wszystkie" aktywne, gdy nie wybrano żadnego typu.
+    // Kafelki typów: zaznaczone = typ w filtrze. Pusty wybór to „bez
+    // filtra" (widać wszystkie typy) — mówi o tym plakietka #whTypeState.
     function sync_type_cards() {
         $('#whTypeCards [data-type]').each(function () {
             const type = $(this).attr('data-type');
-            const on = (type === 'all')
-                ? selectedTypes.length === 0
-                : selectedTypes.indexOf(type) !== -1;
+            const on = selectedTypes.indexOf(type) !== -1;
             $(this).toggleClass('is-active', on).attr('aria-pressed', on ? 'true' : 'false');
         });
+        sync_type_state();
+    }
+
+    // Stan filtra typu: „Filtr: brak", gdy nic nie zaznaczono (wtedy nic
+    // nie jest filtrowane), inaczej lista zaznaczonych typów. Przy aktywnym
+    // filcu pojawia się też przycisk „Wyczyść filtr".
+    function sync_type_state() {
+        const names = selectedTypes.map(function (t) { return DEVICE_TYPE_LABELS[t] || t; });
+        const on = names.length > 0;
+        $typeState
+            .text(on ? 'Filtr: ' + names.join(' · ') : 'Filtr: brak')
+            .toggleClass('is-on', on);
+        $typeClear.prop('hidden', !on);
     }
 
     function active_types() {
@@ -311,17 +325,12 @@ $(document).ready(function () {
     }
 
     function render_type_counts(counts) {
-        let all = 0;
         DEVICE_TYPES.forEach(function (type) {
             const n = parseInt(counts && counts[type], 10) || 0;
-            all += n;
             const $card = $('#whTypeCards [data-type="' + type + '"]');
             $card.find('[data-type-count]').text(String(n));
             $card.toggleClass('is-zero', n === 0);
         });
-        const $allCard = $('#whTypeCards [data-type="all"]');
-        $allCard.find('[data-type-count]').text(String(all));
-        $allCard.toggleClass('is-zero', all === 0);
     }
 
     // Kafelek statystyki: <button data-stat="components"> … <span data-stat-value>.
@@ -1233,23 +1242,28 @@ $(document).ready(function () {
     // Zdarzenia
     // =====================================================================
 
-    // Kafelki typów — każdy przełącza swój typ (kilka naraz). „Wszystkie"
-    // czyści wybór; zaznaczenie wszystkich czterech to też „Wszystkie".
-    // Wybór komponentów z ukrytych typów wypada z multiselecta.
+    // Kafelki typów — każdy przełącza swój typ (kilka naraz). Zaznaczenie
+    // wszystkich czterech znaczy znowu „wszystkie typy", więc wracamy do
+    // pustego wyboru (pusty wybór = brak filtra). Wybór komponentów
+    // z ukrytych typów wypada z multiselecta.
     $('#whTypeCards').on('click', '[data-type]', function () {
         const type = $(this).attr('data-type');
-        if (type === 'all') {
-            if (!selectedTypes.length) return;
-            selectedTypes = [];
-        } else if (DEVICE_TYPES.indexOf(type) !== -1) {
-            const at = selectedTypes.indexOf(type);
-            if (at === -1) selectedTypes.push(type);
-            else selectedTypes.splice(at, 1);
-            selectedTypes = DEVICE_TYPES.filter(function (t) { return selectedTypes.indexOf(t) !== -1; });
-            if (selectedTypes.length === DEVICE_TYPES.length) selectedTypes = [];
-        } else {
-            return;
-        }
+        if (DEVICE_TYPES.indexOf(type) === -1) return;
+        const at = selectedTypes.indexOf(type);
+        if (at === -1) selectedTypes.push(type);
+        else selectedTypes.splice(at, 1);
+        selectedTypes = DEVICE_TYPES.filter(function (t) { return selectedTypes.indexOf(t) !== -1; });
+        if (selectedTypes.length === DEVICE_TYPES.length) selectedTypes = [];
+        currentPage = 1;
+        sync_type_cards();
+        rebuild_component_options();
+        load_table();
+    });
+
+    // „Wyczyść filtr" — wraca do stanu bez filtra typu (widać wszystkie typy).
+    $typeClear.on('click', function () {
+        if (!selectedTypes.length) return;
+        selectedTypes = [];
         currentPage = 1;
         sync_type_cards();
         rebuild_component_options();

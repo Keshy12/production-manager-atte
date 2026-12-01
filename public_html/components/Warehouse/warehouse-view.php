@@ -114,18 +114,25 @@ $pageTitle = $isAdminScope ? 'Magazyn' : 'Mój magazyn';
     <div id="alertContainer" class="rx-alerts"></div>
 
     <!-- ===== Typy komponentów (filtr, kilka naraz) + liczniki magazynów =====
-         Kolory typów: header.css (.dt--sku / .dt--tht / .dt--smd / .dt--parts). -->
+         Kolory typów: header.css (.dt--sku / .dt--tht / .dt--smd / .dt--parts).
+
+         Kafelków typu jest cztery — bez kafelka „Wszystkie". Pusty wybór
+         znaczy „bez filtra" (widać wszystkie typy) i mówi o tym plakietka
+         #whTypeState obok podpisu grupy; przy aktywnym filcu pojawia się
+         przycisk „Wyczyść filtr". -->
     <div class="wh-stat-group">
         <div class="wh-stat-group-head">
             <span class="wh-stat-group-label" id="whStatLabel">Typy komponentów</span>
-            <span class="wh-stat-group-hint" id="whStatHint">Kliknij typ, aby go pokazać lub ukryć. Można wybrać kilka.</span>
+            <span class="wh-stat-group-hint" id="whStatHint">Zaznacz typ, aby przefiltrować listę. Bez zaznaczenia widać wszystkie typy.</span>
+            <span class="wh-type-state-wrap">
+                <span class="wh-type-state" id="whTypeState" role="status">Filtr: brak</span>
+                <button type="button" class="wh-type-clear" id="whTypeClear" title="Wyczyść filtr typu" hidden>
+                    <i class="bi bi-x-lg" aria-hidden="true"></i>Wyczyść filtr
+                </button>
+            </span>
         </div>
         <div class="wh-stats" id="whStats">
-            <div class="wh-type-cards" id="whTypeCards" role="group" aria-label="Filtr typu komponentu">
-                <button type="button" class="rx-stat wh-type-card wh-type-card--all is-active" data-type="all" aria-pressed="true">
-                    <span class="rx-stat-value" data-type-count>–</span>
-                    <span class="rx-stat-label">Wszystkie</span>
-                </button>
+            <div class="wh-type-cards" id="whTypeCards" role="group" aria-label="Filtr typu komponentu" aria-describedby="whStatHint">
                 <?php foreach (['sku' => 'SKU', 'tht' => 'THT', 'smd' => 'SMD', 'parts' => 'Parts'] as $typeKey => $typeLabel): ?>
                     <button type="button" class="rx-stat wh-type-card dt--<?= $typeKey ?>" data-type="<?= $typeKey ?>" aria-pressed="false">
                         <span class="rx-stat-value" data-type-count>–</span>
