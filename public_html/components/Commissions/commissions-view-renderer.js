@@ -181,46 +181,51 @@ function commissionsBuildDeviceOptions(selectEl, types, keep, allowed) {
 }
 
 /**
- * Kafelki typów (Wszystkie / SKU / THT / SMD): stan włączenia.
- * „Wszystkie" jest włączony, gdy nie wybrano żadnego typu.
+ * Kafelki typów (SKU / THT / SMD): stan włączenia + stan filtra w nagłówku
+ * grupy. Pusty wybór = bez filtra (widać wszystkie typy), więc plakietka
+ * mówi „Filtr: brak", a przycisk „Wyczyść filtr" jest wtedy ukryty.
+ * Plakietka i przycisk stoją w tej samej grupie (.rx-stat-group) co kafelki,
+ * dzięki czemu zakładki „Do wykonania" i „Historia" mają każda własne.
  */
 function commissionsSyncTypeCards($cards, selected) {
     const list = Array.isArray(selected) ? selected : [];
     $cards.find('[data-type]').each(function () {
-        const type = $(this).attr('data-type');
-        const on = (type === 'all') ? list.length === 0 : list.indexOf(type) !== -1;
+        const on = list.indexOf($(this).attr('data-type')) !== -1;
         $(this).toggleClass('is-active', on).attr('aria-pressed', on ? 'true' : 'false');
     });
+
+    const names = COMMISSIONS_DEVICE_TYPES
+        .filter(function (t) { return list.indexOf(t) !== -1; })
+        .map(function (t) { return COMMISSIONS_TYPE_LABELS[t] || t; });
+    const active = names.length > 0;
+    const $group = $cards.closest('.rx-stat-group');
+    $group.find('[data-type-state]')
+        .text(active ? 'Filtr: ' + names.join(' · ') : 'Filtr: brak')
+        .toggleClass('is-on', active);
+    $group.find('[data-type-clear]').prop('hidden', !active);
 }
 
 /**
- * Kafelki typów: liczniki. „Wszystkie" = suma.
+ * Kafelki typów: liczniki poszczególnych typów (bez sumy — pusty wybór
+ * to „bez filtra", a łączną liczbę zleceń pokazują zakładki i podsumowanie).
  */
 function commissionsRenderTypeCounts($cards, counts) {
     const c = counts || {};
-    let all = 0;
     COMMISSIONS_DEVICE_TYPES.forEach(function (type) {
         const n = parseInt(c[type], 10) || 0;
-        all += n;
         const $card = $cards.find('[data-type="' + type + '"]');
         $card.find('[data-type-count]').text(String(n));
         $card.toggleClass('is-zero', n === 0);
     });
-    const $all = $cards.find('[data-type="all"]');
-    $all.find('[data-type-count]').text(String(all));
-    $all.toggleClass('is-zero', all === 0);
 }
 
 /**
- * Klik w kafelek typu → nowy wybór typów. „Wszystkie" czyści wybór;
- * zaznaczenie wszystkich trzech typów to też „Wszystkie".
- * Zwraca null, gdy nic się nie zmieniło.
+ * Klik w kafelek typu → nowy wybór typów. Zaznaczenie wszystkich trzech
+ * typów znaczy znowu „wszystkie typy", więc wraca do pustego wyboru
+ * (pusty wybór = bez filtra). Zwraca null, gdy nic się nie zmieniło.
  */
 function commissionsToggleType(selected, type) {
     const list = Array.isArray(selected) ? selected.slice() : [];
-    if (type === 'all') {
-        return list.length ? [] : null;
-    }
     if (COMMISSIONS_DEVICE_TYPES.indexOf(type) === -1) return null;
 
     const at = list.indexOf(type);

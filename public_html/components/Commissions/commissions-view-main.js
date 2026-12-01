@@ -10,9 +10,9 @@
  *                                po stronie serwera, wszystko w #historyPane
  *
  * Odpowiada za (Historia):
- *   • kafelki typów (#histTypeCards: Wszystkie / SKU / THT / SMD — kilka
- *     naraz, „Wszystkie" czyści wybór) i kafelki statusu (#histStats:
- *     Cała historia / Zwrócone / Anulowane — ta sama zasada),
+ *   • kafelki typów (#histTypeCards: SKU / THT / SMD — kilka naraz, pusty
+ *     wybór = bez filtra, „Wyczyść filtr" w nagłówku grupy) i kafelki
+ *     statusu (#histStats: Cała historia / Zwrócone / Anulowane),
  *   • wybór „Wszystkie komponenty" (#histComponents, wartości „typ:id",
  *     tylko typy wybrane na kafelkach),
  *   • laminat / wersja (#laminate, #version) — widoczne TYLKO przy jednym
@@ -772,6 +772,14 @@ function attachFilterHandlers() {
         const next = commissionsToggleType(commissionsHistoryTypes, $(this).attr('data-type'));
         if (next === null) return;
         commissionsHistoryTypes = next;
+        rebuildHistoryComponents();
+        filtersChanged();
+    });
+
+    // „Wyczyść filtr" w nagłówku grupy typów — wraca do stanu bez filtra typu.
+    $('#histTypeCards').closest('.rx-stat-group').on('click', '[data-type-clear]', function () {
+        if (!commissionsHistoryTypes.length) return;
+        commissionsHistoryTypes = [];
         rebuildHistoryComponents();
         filtersChanged();
     });

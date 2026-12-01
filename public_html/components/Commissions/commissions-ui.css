@@ -9,7 +9,14 @@
 
 /* Pełne karty mają inline min-width 360px / max-width 400px — nadpisujemy je
    w regule .cx-hrow-detail > .card (niżej). */
-.rx-page.cx-page { max-width: 1600px; }
+.rx-page.cx-page {
+    max-width: 1600px;
+    /* Aktywny filtr typu — plakietka stanu filtra (te same wartości co
+       na /warehouse). */
+    --cx-filter-on:      #eaf2fd;
+    --cx-filter-on-line: #b9d0ee;
+    --cx-filter-on-ink:  #14508f;
+}
 
 @media (max-width: 991.98px) {
     .rx-page.cx-page { padding-left: .75rem; padding-right: .75rem; }
@@ -25,7 +32,8 @@
    Ten sam wzór co /warehouse. Dwie grupy obok siebie (rx-stat-groups
    z receipts-ui.css), każda z podpisem. Kafelek wyłączony = biały,
    ściszony pasek tonu; włączony = jasne tło, ramka i pełny pasek w
-   kolorze tonu. „Wszystkie" / „Cała historia" są neutralne. */
+   kolorze tonu. „Cała historia" jest neutralna; typy nie mają kafelka
+   „Wszystkie" — pusty wybór znaczy bez filtra. */
 
 .cx-page .cx-stat-groups { gap: .75rem 1.5rem; margin-bottom: .85rem; }
 .cx-page .cx-stat-group--types  { flex: 3 1 30rem; }
@@ -57,8 +65,68 @@
 
 /* Typy: kolor z tokenów .dt--* (header.css). */
 .cx-page .cx-type-card { --rx-tone: var(--dt); --rx-tone-soft: var(--dt-soft); }
-.cx-page .cx-type-card--all,
 .cx-page .cx-status-card--all { --rx-tone: var(--rx-muted); --rx-tone-soft: var(--rx-canvas); }
+
+/* Podpis grupy typów: łamie się na wąskim ekranie, plakietka stanu
+   filtra stoi po prawej. */
+.cx-page .cx-stat-group--types .rx-stat-group-head { gap: .35rem .5rem; }
+
+/* Historia: grupy typów i statusu stoją obok siebie. Nagłówek typów jest
+   wyższy o plakietkę stanu filtra, więc nagłówek statusów dostaje tę samą
+   wysokość — inaczej kafelki obu grup rozjeżdżają się w pionie. */
+@media (min-width: 576px) {
+    .cx-page .cx-stat-group--status .rx-stat-group-head { min-height: 1.95rem; }
+}
+
+/* Stan filtra typu: „Filtr: brak" (nic nie zaznaczone = nic nie filtrowane)
+   albo lista zaznaczonych typów. Plakietka i przycisk czyszczenia to jedna
+   grupka — nigdy nie rozjeżdżają się na osobne wiersze. */
+.cx-page .cx-type-state-wrap {
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+    gap: .35rem;
+    margin-left: auto;
+}
+.cx-page .cx-type-state {
+    padding: .12rem .6rem;
+    border: 1px solid var(--rx-line);
+    border-radius: 999px;
+    background: #fff;
+    font-size: .72rem;
+    font-weight: 600;
+    line-height: 1.6;
+    color: var(--rx-ink-2);
+    white-space: nowrap;
+}
+.cx-page .cx-type-state.is-on {
+    border-color: var(--cx-filter-on-line);
+    background: var(--cx-filter-on);
+    color: var(--cx-filter-on-ink);
+}
+
+/* „Wyczyść filtr" — pojawia się tylko przy aktywnym filtrze typu. */
+.cx-page .cx-type-clear {
+    display: inline-flex;
+    align-items: center;
+    gap: .3rem;
+    padding: .12rem .55rem;
+    border: 1px solid var(--rx-line);
+    border-radius: 999px;
+    background: #fff;
+    font-size: .72rem;
+    font-weight: 600;
+    line-height: 1.6;
+    color: var(--rx-ink-2);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+}
+.cx-page .cx-type-clear:hover { background: var(--rx-hover); border-color: #cfd8e3; color: var(--rx-ink); }
+.cx-page .cx-type-clear:focus-visible { outline: none; box-shadow: var(--rx-ring); }
+.cx-page .cx-type-clear .bi { font-size: .62rem; }
+/* [hidden] musi wygrać z `display: inline-flex` powyżej. */
+.cx-page .cx-type-clear[hidden] { display: none; }
 
 /* Statusy historii: te same odcienie co plakietki stanu (cx-tone--*). */
 .cx-page .cx-status-card--returned  { --rx-tone: #8a95a1; --rx-tone-soft: #eef1f4; --cx-tone-ink: #4a5560; }
@@ -75,8 +143,15 @@
 
 @media (max-width: 575.98px) {
     .cx-page .cx-filter-cards { flex-wrap: wrap; }
-    .cx-page .cx-type-card { flex: 1 1 calc(50% - .25rem); }
+    /* Trzy kafelki typów w jednym rzędzie (jak statusy). */
+    .cx-page .cx-type-card,
     .cx-page .cx-status-card { flex: 1 1 calc(33.333% - .34rem); }
+
+    /* Podpis grupy typów: etykieta i stan filtra w pierwszym rzędzie,
+       wyjaśnienie (długi tekst) pod nimi, na całą szerokość. */
+    .cx-page .cx-stat-group--types .rx-stat-group-label { order: 1; white-space: nowrap; }
+    .cx-page .cx-stat-group--types .cx-type-state-wrap { order: 2; }
+    .cx-page .cx-stat-group--types .rx-stat-group-hint { order: 3; flex: 1 1 100%; }
 }
 
 

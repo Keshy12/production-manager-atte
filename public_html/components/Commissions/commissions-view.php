@@ -75,17 +75,25 @@ $baseUrl = 'http://' . BASEURL;
 $deviceTypeLabels = ['sku' => 'SKU', 'tht' => 'THT', 'smd' => 'SMD'];
 
 /**
- * Kafelki typów (Wszystkie / SKU / THT / SMD). Liczniki wypełnia JS.
+ * Grupa „Typ urządzenia": podpis, plakietka stanu filtra, przycisk
+ * „Wyczyść filtr" i kafelki (SKU / THT / SMD — bez kafelka „Wszystkie").
+ * Pusty wybór = bez filtra (widać wszystkie typy). Liczniki, plakietkę
+ * i przycisk wypełnia JS (commissionsSyncTypeCards).
  * Kolor kafelka: klasa .dt--<typ> z header.css.
  */
 $renderTypeCards = static function (string $id) use ($deviceTypeLabels): void {
     ?>
-    <div class="rx-stats cx-filter-cards cx-type-cards" id="<?= $id ?>" role="group" aria-label="Filtr typu urządzenia">
-        <button type="button" class="rx-stat cx-filter-card cx-type-card cx-type-card--all is-active" data-type="all" aria-pressed="true"
-                title="Wszystkie typy urządzeń">
-            <span class="rx-stat-value" data-type-count>–</span>
-            <span class="rx-stat-label">Wszystkie</span>
-        </button>
+    <div class="rx-stat-group-head">
+        <span class="rx-stat-group-label">Typ urządzenia</span>
+        <span class="rx-stat-group-hint" id="<?= $id ?>Hint">Zaznacz typ, aby przefiltrować listę. Bez zaznaczenia widać wszystkie typy.</span>
+        <span class="cx-type-state-wrap">
+            <span class="cx-type-state" data-type-state role="status">Filtr: brak</span>
+            <button type="button" class="cx-type-clear" data-type-clear title="Wyczyść filtr typu urządzenia" hidden>
+                <i class="bi bi-x-lg" aria-hidden="true"></i>Wyczyść filtr
+            </button>
+        </span>
+    </div>
+    <div class="rx-stats cx-filter-cards cx-type-cards" id="<?= $id ?>" role="group" aria-label="Filtr typu urządzenia" aria-describedby="<?= $id ?>Hint">
         <?php foreach ($deviceTypeLabels as $typeKey => $typeLabel): ?>
             <button type="button" class="rx-stat cx-filter-card cx-type-card dt--<?= $typeKey ?>" data-type="<?= $typeKey ?>" aria-pressed="false"
                     title="Pokaż lub ukryj zlecenia <?= $typeLabel ?>">
@@ -212,10 +220,6 @@ $renderTypeCards = static function (string $id) use ($deviceTypeLabels): void {
 
             <div class="rx-stat-groups cx-stat-groups" id="workHeader">
                 <div class="rx-stat-group cx-stat-group--types">
-                    <div class="rx-stat-group-head">
-                        <span class="rx-stat-group-label">Typ urządzenia</span>
-                        <span class="rx-stat-group-hint">Kliknij typ, aby go pokazać lub ukryć. Można wybrać kilka.</span>
-                    </div>
                     <?php $renderTypeCards('workTypeCards'); ?>
                 </div>
             </div>
@@ -293,14 +297,11 @@ $renderTypeCards = static function (string $id) use ($deviceTypeLabels): void {
         <!-- ===== Zakładka: Historia ===== -->
         <div class="tab-pane fade" id="historyPane" role="tabpanel" aria-labelledby="historyTabLink">
 
-            <!-- Kafelki: typ urządzenia | status. Obie grupy działają tak samo:
-                 kilka naraz, kafelek „Wszystkie" / „Cała historia" czyści wybór. -->
+            <!-- Kafelki: typ urządzenia | status. Typy: kilka naraz, pusty wybór
+                 = bez filtra, „Wyczyść filtr" w nagłówku grupy. Statusy: kilka
+                 naraz, kafelek „Cała historia" przywraca domyślny zakres. -->
             <div class="rx-stat-groups cx-stat-groups" id="histHeader">
                 <div class="rx-stat-group cx-stat-group--types">
-                    <div class="rx-stat-group-head">
-                        <span class="rx-stat-group-label">Typ urządzenia</span>
-                        <span class="rx-stat-group-hint">Kliknij typ, aby go pokazać lub ukryć. Można wybrać kilka.</span>
-                    </div>
                     <?php $renderTypeCards('histTypeCards'); ?>
                 </div>
 

@@ -753,13 +753,21 @@
             }
         });
 
-        // Kafelki typów — kilka naraz; „Wszystkie" czyści wybór. Wybór
+        // Kafelki typów — kilka naraz; pusty wybór = bez filtra. Wybór
         // komponentów z ukrytych typów wypada z listy.
         $('#workTypeCards').on('click', '[data-type]', function () {
             if (typeof root.commissionsToggleType !== 'function') return;
             const next = root.commissionsToggleType(state.types, $(this).attr('data-type'));
             if (next === null) return;
             state.types = next;
+            rebuildComponents();
+            render();
+        });
+
+        // „Wyczyść filtr" w nagłówku grupy typów — wraca do stanu bez filtra typu.
+        $('#workTypeCards').closest('.rx-stat-group').on('click', '[data-type-clear]', function () {
+            if (!state.types.length) return;
+            state.types = [];
             rebuildComponents();
             render();
         });
