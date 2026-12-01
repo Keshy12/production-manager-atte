@@ -280,6 +280,12 @@ Six scripts. All use `Atte\Utils\Locker`
 
 Start with `docs/INDEX.md`. Key docs:
 
+- `PRODUCT.md` (root) — product truth: users, purpose, positioning, hard
+  constraints, evidence on hand. Read before changing scope or UX direction.
+- `DESIGN.md` (root) — the design system: tokens (`dt-*`, `rx-*`, `wh-*`,
+  `bom-*`), typography, layout, components, do's/don'ts, plus the two
+  unreconciled visual eras and the known contradictions. Read before
+  writing any UI or touching existing styles.
 - `docs/system/ARCHITECTURE.md` — system design, request lifecycle, where
   to add features.
 - `docs/system/ROUTING.md` — full route table, adding routes.

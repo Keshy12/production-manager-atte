@@ -118,9 +118,15 @@ do zrobienia przed wypuszczeniem na produkcję).
      Archiwum, zamknięcie modali) i `alt` przy 6 obrazach (m.in. oznaczenia
      THT na checkboxach).
 
-8. **Brak `DESIGN.md`** — opis systemu wizualnego (paleta `dt-*`, warstwa
-   `rx-*`, warstwa modułowa `cx-*`/`wh-*`) nie jest udokumentowany poza
-   `AGENTS.md`.
+8. ~~**Brak `DESIGN.md`**~~ — **załatwione (2026-12-01)**: `DESIGN.md` w
+   katalogu głównym opisuje istniejący system wizualny (paleta `dt-*`,
+   warstwa `rx-*`, warstwy modułowe `cx-*`/`wh-*`/`bom-*`, typografia,
+   układ, cienie, kształty, komponenty) — każda wartość z cytatem
+   `plik:linia`. Dokument świadomie **nie** rozstrzyga, która z dwóch
+   er wizualnych (tokenizowana vs. stockowy Bootstrap) ma być wzorcem —
+   opisuje obie i wypisuje niespójności (m.in. trzy różne „faint",
+   zduplikowane namespace'y tokenów, `--rx-faint` naprawiony w audycie,
+   ale `--vm-faint`/`--bom-faint` już nie).
 
 ---
 

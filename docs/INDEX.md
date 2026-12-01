@@ -45,6 +45,8 @@ Read these documents in order to ramp up efficiently:
 | [CRON.md](./operations/CRON.md) | All scheduled jobs (6 historic scripts) + reference to one-shot procurement tooling (`migrate-to-procurement-schema`, `seed-component-procurement-from-gsheet`); what each does | Ninth — before modifying or adding cron jobs |
 | [WAREHOUSE_INDEX_RUNBOOK.md](./operations/WAREHOUSE_INDEX_RUNBOOK.md) | Runbook for the `idx_wh_stock` covering index on `inventory__*` (production command, expected output, verification, rollback, what needs prod access) | Before applying the warehouse stock index on prod |
 | [STACK.md](./reference/STACK.md) | PHP 8.0+, MySQL 5.7+, required extensions, tooling | Tenth — environment setup and dependency questions |
+| [../PRODUCT.md](../PRODUCT.md) | **Product truth** — users, purpose, positioning, operating context, hard constraints, evidence on hand (root file) | Before changing scope, UX direction, or adding a module |
+| [../DESIGN.md](../DESIGN.md) | **Design system** — tokens (`dt-*`, `rx-*`, `wh-*`, `bom-*`), typography, layout, components, do's/don'ts (root file) | Before writing any new UI or touching existing styles |
 
 ---
 
