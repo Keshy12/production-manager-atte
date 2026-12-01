@@ -898,13 +898,13 @@ function renderPagination() {
     const html = `<div class="d-flex flex-column align-items-center mb-3">
         <div class="text-muted small mb-2">Wyświetlanie <strong>${(currentPage-1)*itemsPerPage+1}-${isC?currentPage*itemsPerPage:Math.min(currentPage*itemsPerPage, totalCount)}</strong> z <strong>${disp}</strong> elementów</div>
         <div class="btn-group btn-group-sm">
-            <button class="btn btn-outline-primary pagination-btn" data-action="first" ${currentPage===1?'disabled':''}><i class="bi bi-chevron-double-left"></i></button>
-            <button class="btn btn-outline-primary pagination-btn" data-action="prev" ${currentPage===1?'disabled':''}><i class="bi bi-chevron-left"></i></button>
+            <button class="btn btn-outline-primary pagination-btn" data-action="first" aria-label="Pierwsza strona" ${currentPage===1?'disabled':''}><i class="bi bi-chevron-double-left" aria-hidden="true"></i></button>
+            <button class="btn btn-outline-primary pagination-btn" data-action="prev" aria-label="Poprzednia strona" ${currentPage===1?'disabled':''}><i class="bi bi-chevron-left" aria-hidden="true"></i></button>
             <div class="btn-group">
                 <button type="button" class="btn btn-primary dropdown-toggle" data-toggle="dropdown">${currentPage}</button>
                 <div class="dropdown-menu" style="max-height: 300px; overflow-y: auto;">${buildPageDropdownItems(pages)}</div>
             </div>
-            <button class="btn btn-outline-primary pagination-btn" data-action="next" ${!hasNextPage?'disabled':''}><i class="bi bi-chevron-right"></i></button>
+            <button class="btn btn-outline-primary pagination-btn" data-action="next" aria-label="Następna strona" ${!hasNextPage?'disabled':''}><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
         </div>
     </div>`;
     $("#paginationTop, #paginationBottom").html(html);

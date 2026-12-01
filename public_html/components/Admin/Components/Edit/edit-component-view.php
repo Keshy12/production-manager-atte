@@ -109,11 +109,11 @@ $list__laminate_desc = $MsaDB -> readIdName("list__laminate", "id", "description
 
         <div id="thtAdditionalFields" style="display: none;" class="text-center">
             <div class="d-inline">
-                <label for="circleCheckbox"><img style="max-width: 100px;" class="img-fluid m-1" src="/atte_ms_new/public_html/assets/img/production/tht/marking/marking1.png"></label>
+                <label for="circleCheckbox"><img style="max-width: 100px;" class="img-fluid m-1" src="/atte_ms_new/public_html/assets/img/production/tht/marking/marking1.png" alt="Oznaczenie: koło"></label>
                 <input class="form-check-input" type="checkbox" name="marking[]" value="circle_checked" id="circleCheckbox">
-                <label for="triangleCheckbox"><img style="max-width: 100px;" class="img-fluid m-1" src="/atte_ms_new/public_html/assets/img/production/tht/marking/marking2.png"></label>
+                <label for="triangleCheckbox"><img style="max-width: 100px;" class="img-fluid m-1" src="/atte_ms_new/public_html/assets/img/production/tht/marking/marking2.png" alt="Oznaczenie: trójkąt"></label>
                 <input class="form-check-input" type="checkbox" name="marking[]" value="triangle_checked" id="triangleCheckbox">
-                <label for="squareCheckbox"><img style="max-width: 100px;" class="img-fluid m-1" src="/atte_ms_new/public_html/assets/img/production/tht/marking/marking3.png"></label>
+                <label for="squareCheckbox"><img style="max-width: 100px;" class="img-fluid m-1" src="/atte_ms_new/public_html/assets/img/production/tht/marking/marking3.png" alt="Oznaczenie: kwadrat"></label>
                 <input class="form-check-input" type="checkbox" name="marking[]" value="square_checked" id="squareCheckbox">
             </div>
         </div>
@@ -156,7 +156,8 @@ $list__laminate_desc = $MsaDB -> readIdName("list__laminate", "id", "description
             <label for="file-input">
                 <img id="deviceImage" class="border border-secondary" 
                         style="max-width: 500px;" 
-                        src="<?= asset('public_html/assets/img/production/default.webp') ?>"/>
+                        src="<?= asset('public_html/assets/img/production/default.webp') ?>"
+                        alt="Zdjęcie urządzenia — kliknij, aby zmienić"/>
             </label>
             <input class="d-none" id="file-input" name="image" type="file" />
         </div>

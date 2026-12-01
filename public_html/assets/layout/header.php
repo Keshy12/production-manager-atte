@@ -42,7 +42,7 @@ if(!isset($_SESSION['user_id']) && !isset($skip))
         <div class="modal-content">
             <div class="modal-header">
                 <h5 class="modal-title">Wyloguj</h5>
-                <button type="button" class="close" data-dismiss="modal">
+                <button type="button" class="close" data-dismiss="modal" aria-label="Zamknij">
                     <span aria-hidden="true">&times;</span>
                 </button>
             </div>
@@ -62,12 +62,12 @@ if(!isset($_SESSION['user_id']) && !isset($skip))
         <div class="modal-content">
             <div class="modal-header">
                 <h5 class="modal-title">Urządzenie</h5>
-                <button type="button" class="close" data-dismiss="modal">
+                <button type="button" class="close" data-dismiss="modal" aria-label="Zamknij">
                     <span aria-hidden="true">&times;</span>
                 </button>
             </div>
             <div class="modal-body d-flex justify-content-center">
-                <img style="width: 100%;" id="modalimg" src="#"/>
+                <img style="width: 100%;" id="modalimg" src="#" alt="Zdjęcie urządzenia"/>
             </div>
         </div>
     </div>
@@ -130,14 +130,14 @@ if(!isset($_SESSION['user_id']) && !isset($skip))
         <ul class="navbar-nav ml-auto">
             <?php if(isset($_SESSION['isAdmin']) && $_SESSION['isAdmin'] === true) :?>
                 <li class="nav-item dropdown dropleft">
-                    <a id="showNotifications" data-toggle="dropdown" class="nav-link btn btn-light skip">
-                        <span class="badge badge-danger" id="notificationCounter"></span><i class="bi bi-bell-fill"></i></a>
+                    <a id="showNotifications" href="http://<?=BASEURL?>/notification" role="button" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false" aria-label="Powiadomienia" class="nav-link btn btn-light skip">
+                        <span class="badge badge-danger" id="notificationCounter"></span><i class="bi bi-bell-fill" aria-hidden="true"></i></a>
                     <div id="notificationDropdown" class="dropdown-menu" style="width:500px; max-height: 500px; overflow-y: auto;" aria-labelledby="showNotifications">
                     </div>
                 </li>
                 <li class="nav-item dropdown dropdown-button">
-                    <a class="nav-link dropdown-toggle btn btn-light skip" data-toggle="dropdown">Admin</a>
-                    <div class="dropdown-menu dropdown-menu-right" aria-labelledby="navbarDropdown">
+                    <a class="nav-link dropdown-toggle btn btn-light skip" href="http://<?=BASEURL?>/admin/synchronization/flowpin" id="navbarAdminDropdown" role="button" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">Admin</a>
+                    <div class="dropdown-menu dropdown-menu-right" aria-labelledby="navbarAdminDropdown">
                         <div class="dropdown-submenu dropdown-submenu-left">
                             <a class="dropdown-item dropdown-arrow sub-dropdown" href="#">BOM</a>
                             <div class="dropdown-menu bg-light" style="right: 100%" aria-labelledby="submenu">
@@ -181,14 +181,13 @@ if(!isset($_SESSION['user_id']) && !isset($skip))
                         <a class="dropdown-item" href="http://<?=BASEURL?>/admin/synchronization/flowpin">
                             <i class="bi bi-cloud-download"></i> Dane z FlowPin
                         </a>
-                        </a>
                     </div>
                 </li>
             <?php endif; ?>
             <?php if(isset($_SESSION['user_id'])) :?>
                 <li class="nav-item dropdown">
-                    <a class="nav-link dropdown-toggle btn btn-light skip dropdown-button" data-toggle="dropdown">Profil</a>
-                    <div class="dropdown-menu dropdown-menu-right" aria-labelledby="navbarDropdown">
+                    <a class="nav-link dropdown-toggle btn btn-light skip dropdown-button" href="http://<?=BASEURL?>/profile" id="navbarProfileDropdown" role="button" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">Profil</a>
+                    <div class="dropdown-menu dropdown-menu-right" aria-labelledby="navbarProfileDropdown">
                         <a class="dropdown-item" href="http://<?=BASEURL?>/profile">Mój Profil</a>
                         <a class="dropdown-item" href="http://<?=BASEURL?>/warehouse">Mój Magazyn</a>
                         <a class="dropdown-item" href="http://<?=BASEURL?>/profile/devices-produced">Produkowane Urządzenia</a>

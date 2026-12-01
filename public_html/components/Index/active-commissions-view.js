@@ -77,7 +77,7 @@ function buildCardData(deviceType, values) {
                 data-html="true"
                 data-content="${values.receivers.join('<br>')}"
                 data-original-title="Kontraktorzy:">
-            <img src="http://${window.config.baseUrl}/public_html/assets/img/index/subcontractors.svg" style="width: 20px;">
+            <img src="http://${window.config.baseUrl}/public_html/assets/img/index/subcontractors.svg" style="width: 20px;" alt="Kontraktorzy">
         </button>
     ` : '';
 
