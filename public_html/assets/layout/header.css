@@ -123,3 +123,20 @@ input[type=number] {
     border-radius: 50%;
     background: var(--dt, #adb5bd);
 }
+
+/* Panel „Synchronizacja" (tylko administrator). Na szerokich ekranach
+   pływa nad treścią; na wąskich (<= 390px) wchodzi w przepływ strony,
+   żeby nie zasłaniać tytułu. */
+.sync-panel {
+    position: absolute;
+    top: 70px;
+    left: 10px;
+    z-index: 9999;
+}
+
+@media (max-width: 390px) {
+    .sync-panel {
+        position: static;
+        padding: .5rem .75rem 0;
+    }
+}

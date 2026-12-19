@@ -201,7 +201,7 @@ if(!isset($_SESSION['user_id']) && !isset($skip))
     </div>
 </nav>
             <?php if(isset($_SESSION['isAdmin']) && $_SESSION['isAdmin'] === true) :?>
-    <div class="text-left" style="position: absolute; top: 70px; float: left; left: 10px; z-index: 9999;">
+    <div class="text-left sync-panel">
         <div class="btn-group">
             <button type="button" class="btn btn-primary dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
                 Synchronizacja
