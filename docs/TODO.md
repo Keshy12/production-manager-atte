@@ -1,6 +1,6 @@
 # TODO — stan prac i co zostało do zrobienia
 
-Aktualizacja: 2026-12-01. Dokument pozwala ogarnąć stan bez czytania całej
+Aktualizacja: 2026-12-19. Dokument pozwala ogarnąć stan bez czytania całej
 historii branchy. Sekcje: **Zrobione** / **Do zrobienia** (priorytet 1 = 2
 do zrobienia przed wypuszczeniem na produkcję).
 
@@ -108,15 +108,16 @@ do zrobienia przed wypuszczeniem na produkcję).
 
 ### Priorytet 3 — jakość całej aplikacji (z audytu)
 
-7. **Trzy rzeczy P1 z audytu** (raport: `audits/2026-11-26-design-audit.md`):
-   - menu „Admin", „Profil" i dzwonek powiadomień w `header.php` nie mają
-     `href` — nie da się do nich dotrzeć klawiaturą; przy okazji w `header.php`
-     jest zbędny znacznik `</a>`;
-   - jasny szary tekst (`--rx-faint`) ma kontrast 2,5:1 przy wymaganym 4,5:1 —
-     dotyczy m.in. wartości „0" na `/warehouse`;
-   - brak `aria-label` przy kilku ikonicznych przyciskach (paginacja
-     Archiwum, zamknięcie modali) i `alt` przy 6 obrazach (m.in. oznaczenia
-     THT na checkboxach).
+7. ~~**Trzy rzeczy P1 z audytu**~~ — **załatwione (2026-12-01)**, commit
+   `d83c3e1` na `feature/warehouse-redesign` (`fix(a11y): trzy P1 z audytu UI —
+   nawigacja klawiaturą, kontrast, nazwy dostępne`). Raport:
+   `audits/2026-11-26-design-audit.md`. Zakres:
+   - menu „Admin", „Profil" i dzwonek powiadomień w `header.php` dostały `href`
+     (dostęp klawiaturą), usunięty zbędny znacznik `</a>`;
+   - `--rx-faint` zmieniony z `#9aa5b1` (2,5:1) na `#626f7e` (≥ 4,5:1 na bieli,
+     na `--rx-canvas` i na tintach modułów `rx`);
+   - dodane `aria-label` przy ikonicznych przyciskach (paginacja Archiwum,
+     zamknięcie modali) i `alt` przy obrazach (m.in. oznaczenia THT).
 
 8. ~~**Brak `DESIGN.md`**~~ — **załatwione (2026-12-01)**: `DESIGN.md` w
    katalogu głównym opisuje istniejący system wizualny (paleta `dt-*`,
