@@ -151,11 +151,12 @@ $pageTitle = $isAdminScope ? 'Magazyn' : 'Mój magazyn';
 
     <!-- ===== Pasek narzędzi ===== -->
     <div class="rx-toolbar wh-toolbar" role="search">
-        <!-- Jedyny wybór zakresu listy: pusty = wszystkie magazyny,
-             wybrany magazyn = lista ilości z tego magazynu.
+        <!-- Jedyny wybór zakresu listy: brak wyboru = wszystkie magazyny,
+             wybrany magazyn = lista ilości z tego magazynu. Lista opcji ma
+             tylko prawdziwe magazyny; wybór czyści przycisk obok pickera.
              AGENTS.md: data-width="100%" + data-container + min-width: 0 na komórce.
-             Zamiast data-title (wstawia ukrytą opcję tytułową przed naszą
-             opcją pustą) podpis zastępczy daje data-none-selected-text. -->
+             Podpis przy braku wyboru daje data-none-selected-text
+             (data-title wstawiałoby ukrytą opcję tytułową). -->
         <div class="rx-tool" id="whMagazineCell">
             <select id="whMagazine"
                     class="selectpicker"
@@ -166,7 +167,6 @@ $pageTitle = $isAdminScope ? 'Magazyn' : 'Mój magazyn';
                     data-width="100%"
                     data-container="#whMagazineCell">
                 <?php if ($isAdminScope): ?>
-                    <option value="" selected>Wszystkie magazyny</option>
 
                     <?php foreach ($magazineTypes as $type): ?>
                         <?php
@@ -193,6 +193,10 @@ $pageTitle = $isAdminScope ? 'Magazyn' : 'Mój magazyn';
                     <option value="<?= (int)$ownMagazine['id'] ?>" selected><?= htmlspecialchars($ownMagazine['name'], ENT_QUOTES) ?></option>
                 <?php endif; ?>
             </select>
+            <button type="button" class="btn btn-sm rx-btn-quiet wh-mag-clear" id="whMagazineClear"
+                    title="Wyczyść wybór magazynu" aria-label="Wyczyść wybór magazynu" hidden>
+                <i class="bi bi-x-lg" aria-hidden="true"></i>
+            </button>
         </div>
 
         <div class="rx-tool" id="whComponentCell">

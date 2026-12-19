@@ -251,6 +251,23 @@
 .wh-page .wh-toolbar .rx-tool,
 .wh-page .wh-toolbar .rx-tool .bootstrap-select { min-width: 0; }
 .wh-page #whMagazineCell { flex: 0 1 16rem; }
+/* Komórka magazynu: picker + przycisk „wyczyść" w jednym rzędzie. Picker
+   zajmuje resztę miejsca (flex-basis 0 + min-width: 0, więc długie opcje
+   nadal są ucinane wielokropkiem), przycisk ma stałą szerokość. */
+.wh-page #whMagazineCell { display: flex; align-items: center; gap: .35rem; }
+.wh-page #whMagazineCell .bootstrap-select { flex: 1 1 0; min-width: 0; }
+.wh-page .wh-mag-clear {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--rx-ctl-h);
+    height: var(--rx-ctl-h);
+    padding: 0;
+}
+.wh-page .wh-mag-clear .bi { font-size: .7rem; }
+/* [hidden] musi wygrać z `display: inline-flex` powyżej. */
+.wh-page .wh-mag-clear[hidden] { display: none; }
 /* Wybór komponentów to główne narzędzie paska — dostaje najwięcej miejsca;
    wyszukiwarka to szybki filtr tekstowy, więc jest wąska. */
 .wh-page #whComponentCell { flex: 3 1 24rem; }

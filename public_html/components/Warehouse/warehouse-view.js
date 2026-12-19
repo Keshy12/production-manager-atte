@@ -292,6 +292,8 @@ $(document).ready(function () {
     function sync_view() {
         currentView = (isAdminScope && has_magazine()) ? 'magazines' : 'components';
         sync_list_modifier();
+        // Przycisk „Wyczyść wybór magazynu" tylko przy wybranym magazynie.
+        $('#whMagazineClear').prop('hidden', currentView !== 'magazines');
     }
 
     // Zmiana trybu (wspólny pasek) → UI dopasowujemy natychmiast, dane
@@ -569,13 +571,6 @@ $(document).ready(function () {
 
         $magazine.empty();
 
-        // Pierwsza opcja („Wszystkie magazyny", wartość pusta) jest w zakresie
-        // admina ZAWSZE — empty() wyżej usuwa też tę z PHP, więc dodajemy ją
-        // po każdym wczytaniu. Pusta wartość = brak magazynu = wszystkie.
-        if (isAdminScope) {
-            $magazine.append($('<option></option>').attr('value', '').text('Wszystkie magazyny'));
-        }
-
         if (!list.length) {
             if (has_magazine()) reset = true;
             currentMagazine = null;
@@ -611,7 +606,8 @@ $(document).ready(function () {
 
         // Magazyn zostaje tylko wtedy, gdy użytkownik wybrał go sam i nadal
         // istnieje. Niczego nie dobieramy domyślnie — bez wyboru picker
-        // pokazuje „Wszystkie magazyny" (opcja o pustej wartości).
+        // pokazuje podpis zastępczy „Wszystkie magazyny"
+        // (data-none-selected-text; select bez zaznaczonej opcji).
         // Id 0 to prawidłowy magazyn, więc „brak wyboru" to wyłącznie null.
         let value;
         if (isAdminScope) {
@@ -637,6 +633,9 @@ $(document).ready(function () {
         return currentMagazine !== null && currentMagazine !== undefined && currentMagazine !== '';
     }
 
+    // value === '' → nie ma opcji o pustej wartości, więc select zostaje
+    // BEZ zaznaczenia (selectedIndex -1) i przycisk pokazuje podpis
+    // data-none-selected-text („Wszystkie magazyny"), a nie starą nazwę.
     // Przycisk pickera ma ZAWSZE pokazywać magazyn z currentMagazine.
     // Przyczyna dawnego „starego" napisu: w bootstrap-select 1.13.14 metoda
     // refresh() wywołuje render() PRZED buildData(). Opcje budujemy od nowa
@@ -1410,6 +1409,19 @@ $(document).ready(function () {
         load_table();
     });
 
+    // Przycisk obok pickera: czyści wybór → wszystkie magazyny.
+    $('#whMagazineClear').on('click', function () {
+        if (!has_magazine()) return;
+        currentMagazine = null;
+        sync_magazine_picker('');
+        sync_view();
+        sync_stat_visibility();
+        currentPage = 1;
+        load_table();
+        // Przycisk właśnie się ukrył — fokus wraca na picker.
+        $magazine.next('.bootstrap-select').find('.dropdown-toggle').trigger('focus');
+    });
+
     $sort.on('change', function () {
         const parsed = parse_sort($(this).val());
         sortKey = parsed.sort;
@@ -1555,6 +1567,10 @@ $(document).ready(function () {
     const boot = bootstrap_data();
     if (boot.ownMagazine) scopeMagazine = boot.ownMagazine;
     apply_scope_ui(initial_scope());
+    // Przeglądarka sama zaznacza pierwszą opcję selecta bez `selected` —
+    // zdejmujemy to od razu, żeby picker nie błysnął pierwszym magazynem
+    // (brak wyboru = podpis „Wszystkie magazyny").
+    if (isAdminScope) sync_magazine_picker('');
     $empty.addClass('d-none');
     load_table();
 });
