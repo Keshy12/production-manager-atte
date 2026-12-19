@@ -98,9 +98,12 @@ do zrobienia przed wypuszczeniem na produkcję).
    - ~~podsumowanie pokazuje „22 urządzenia", a w pickerze jest 20 pozycji~~
      — **potwierdzone (2026-12-19)**: różnica to urządzenia z anulowanymi
      zleceniami. Reguła potwierdzona, kod bez zmian;
-   - zakładka „Do wykonania" filtruje typ **po stronie klienta** (bez
-     żądania do serwera), a „Historia" wysyła `device_types[]` do serwera.
-     Warto ujednolicić albo opisać w kodzie.
+   - ~~zakładka „Do wykonania" filtruje typ po stronie klienta, a „Historia"
+     wysyła `device_types[]` do serwera~~ — **załatwione (2026-12-19)**, commit
+     `209325b`: typ, wyszukiwarka, urządzenia, odbiorcy i priorytety lecą do
+     serwera, a liczniki kafelków typów biorą się z `type_counts`. Wersja i
+     laminat zostają po stronie klienta (`bom__sku` / `bom__tht` nie mają
+     `laminate_id`).
 
 6. **Testy ręczne** — plan krok po kroku: `docs/testing/warehouse-redesign-manual-test.md`
    (25 punktów, w tym test bezpieczeństwa 403). Do przejścia w przeglądarce
