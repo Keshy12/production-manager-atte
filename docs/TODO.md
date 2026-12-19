@@ -106,8 +106,11 @@ do zrobienia przed wypuszczeniem na produkcję).
      `laminate_id`).
 
 6. **Testy ręczne** — plan krok po kroku: `docs/testing/warehouse-redesign-manual-test.md`
-   (25 punktów, w tym test bezpieczeństwa 403). Do przejścia w przeglądarce
-   na produkcyjnym koncie admina.
+   (25 punktów). **Test 403 przeszedł lokalnie (2026-12-19)**: zwykły użytkownik
+   nie skoryguje cudzego magazynu ani pojedynczo, ani wsadowo (`result[]`) —
+   dostaje 403, brak sesji daje 401, a liczba wierszy w `inventory__tht` nie
+   zmienia się. Pozostałe punkty planu nadal do przejścia w przeglądarce na
+   produkcyjnym koncie admina.
 
 ### Priorytet 3 — jakość całej aplikacji (z audytu)
 
