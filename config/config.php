@@ -15,6 +15,14 @@ if (php_sapi_name() !== 'cli') {
 
 function includeWithVariables($filePath, $variables = array(), $print = true)
 {
+    // Kontekst trybu widoku (administrator / normalny) wstrzykiwany do
+    // KAŻDEGO widoku — wspólny pasek trybu jest częścią layoutu, więc nie
+    // trzeba go dodawać w każdym case routera. Trasa jest ustawiana przez
+    // router: Atte\Utils\ViewMode::bootstrap($request).
+    if (class_exists('\Atte\Utils\ViewMode')) {
+        $variables = array_merge(\Atte\Utils\ViewMode::viewVariables(), $variables);
+    }
+
     $output = NULL;
     if(file_exists($filePath)){
         // Extract the variables to a local namespace

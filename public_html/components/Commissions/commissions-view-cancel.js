@@ -1330,21 +1330,13 @@ $(document).ready(function() {
                 .group-header:not(.collapsed) .bi-chevron-right {
                     transform: rotate(90deg);
                 }
-                .badge-sku { background-color: #007bff; color: white; }
-                .badge-tht { background-color: #28a745; color: white; }
-                .badge-smd { background-color: #17a2b8; color: white; }
-                .badge-parts { background-color: #ffc107; color: #212529; }
             </style>
         `;
         
+        // Kolory typów: header.css (.dt-badge + .dt--sku/.dt--tht/.dt--smd/.dt--parts).
         const getBadgeClass = (type) => {
-            const map = {
-                'sku': 'badge-sku',
-                'tht': 'badge-tht',
-                'smd': 'badge-smd',
-                'parts': 'badge-parts'
-            };
-            return map[type.toLowerCase()] || 'badge-secondary';
+            const key = type.toLowerCase();
+            return ['sku', 'tht', 'smd', 'parts'].includes(key) ? `dt-badge dt--${key}` : 'badge badge-secondary';
         };
 
         for (let cId in details) {
@@ -1422,7 +1414,7 @@ $(document).ready(function() {
                             <td colspan="6" class="py-2">
                                 <i class="bi bi-chevron-right mr-2"></i>
                                 <strong>${group.isTarget ? '<i class="bi bi-cpu"></i> ' : ''}${group.name}</strong>
-                                <span class="badge ${getBadgeClass(group.displayType)} ml-2">${group.displayType.toUpperCase()}</span>
+                                <span class="${getBadgeClass(group.displayType)} ml-2">${group.displayType.toUpperCase()}</span>
                             </td>
                         </tr>
                     `;

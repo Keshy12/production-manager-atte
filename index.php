@@ -4,6 +4,12 @@ $headerDir = 'public_html/assets/layout/header.php';
 $request = strtok(str_replace('/atte_ms_new/', '', $_SERVER['REQUEST_URI']), '?');
 $componentsDir = ROOT_DIRECTORY .'/public_html/components';
 
+// Tryb widoku (administrator / normalny) — ustalamy RAZ, zanim wyrenderujemy
+// layout. Kontekst wstrzykuje includeWithVariables() (config/config.php),
+// więc wspólny pasek trybu jest na każdej stronie, która ma tryby
+// (config/view-modes.php).
+\Atte\Utils\ViewMode::bootstrap($request);
+
 // Auth gate for /admin/* routes. Must be called BEFORE includeWithVariables()
 // so header() can redirect without 'headers already sent' warnings.
 function requireAdmin() {
@@ -61,7 +67,7 @@ switch ($request) {
         break;
     case 'commissions':
         includeWithVariables($headerDir, array('title' => 'Zlecenia'));
-        require $componentsDir . '/commissions/commissions-view.php';
+        require $componentsDir . '/Commissions/commissions-view.php';
         break;
     case 'notification':
         includeWithVariables($headerDir, array('title' => 'Powiadomienie'));
@@ -72,9 +78,9 @@ switch ($request) {
         require $componentsDir . '/profile/profile-view.php';
         break;
     case 'profile/warehouse':
-        includeWithVariables($headerDir, array('title' => 'Mój Magazyn'));
-        require $componentsDir . '/profile/warehouse/warehouse-view.php';
-        break;
+        // Stara trasa wycofana — przekierowanie na /warehouse (przed layoutem!).
+        header('Location: http://' . BASEURL . '/warehouse');
+        exit;
     case 'profile/devices-produced':
         includeWithVariables($headerDir, array('title' => 'Produkowane Urządzenia'));
         require $componentsDir . '/profile/devicesproduced/devices-produced-view.php';

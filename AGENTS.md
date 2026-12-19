@@ -213,6 +213,28 @@ Six scripts. All use `Atte\Utils\Locker`
   For "open in new tab" flows, do `$.ajax(...).done(r => window.open(r.edit_url, '_blank'))`
   AFTER receiving the response, so you can clean up local state first
   (remove used items from cart, refresh badges) before the new tab opens.
+- **View mode (admin / normal):** one shared component for the whole app.
+  - `Atte\Utils\ViewMode` (`src/classes/Utils/class-viewmode.php`) holds the
+    mode. It lives in the SESSION (`$_SESSION['view_mode']`), so the SERVER
+    decides the scope — a client cannot widen its own view. A normal user
+    is always in normal mode.
+  - Per-page capability lives in `config/view-modes.php`: route =>
+    `'both'` (admin switches, page has a real user view), `'admin'`
+    (admin-only page, no switch), `'placeholder'` (switch present, but
+    the page has no user view yet — only the bar and the session change).
+    Longest prefix wins (`purchase/receipts/new` over `purchase/receipts`).
+  - The bar is rendered by the LAYOUT
+    (`public_html/assets/layout/header.php` → `components/Shared/view-mode-bar.php`),
+    above the page content, and is visible to ADMINS ONLY.
+  - The router sets the route before rendering
+    (`ViewMode::bootstrap($request)` in `index.php`); `includeWithVariables()`
+    injects the mode context into every view.
+  - The switch posts to `components/Shared/set-view-mode.php` and fires a
+    `viewmode:change` event on `document`. Pages listen and reload their
+    data — that is where a page reacts to a mode change.
+  - In a data endpoint, the scope comes from the session:
+    `ViewMode::storedMode()` / `ViewMode::isAdminUser()` — never trust a
+    scope sent by the client.
 - **bootstrap-select `width` option:** for a picker that must
   fill its parent and stay responsive, set `data-width="100%"` —
   the picker becomes exactly the parent's width and the plugin
@@ -234,6 +256,17 @@ Six scripts. All use `Atte\Utils\Locker`
   `data-container="#<parent-id>"` + `min-width: 0` on the flex
   wrapper is the answer to every picker-width issue.**
 
+- **Device-type colors (SKU / THT / SMD / Parts):** one shared palette in
+  `public_html/assets/layout/header.css` (loaded on every page). Never use
+  Bootstrap `badge-primary/success/info/warning` for a device type.
+  - SKU = violet `#6a4bd1`, THT = amber `#c97a06`, SMD = teal `#0f8f84`,
+    Parts = slate blue `#4466ad` (each has `-ink`, `-soft`, `-line` variants
+    as `--dt-<type>-*` CSS variables). Red and green are reserved for
+    negative stock / errors and success.
+  - Badge: `<span class="dt-badge dt--sku">SKU</span>`. Dot:
+    `<span class="dt-dot dt--tht"></span>`. Any custom component can add
+    `.dt--<type>` and read `var(--dt)`, `var(--dt-ink)`, `var(--dt-soft)`,
+    `var(--dt-line)` (e.g. the type filter cards on `/warehouse`).
 - **NEVER close the user's Chrome (or any browser).** Headless/automated
   browser runs must launch with their own `--user-data-dir` under the temp
   dir, capture the PID they started, and kill **only that PID** (plus its
@@ -248,6 +281,12 @@ Six scripts. All use `Atte\Utils\Locker`
 
 Start with `docs/INDEX.md`. Key docs:
 
+- `PRODUCT.md` (root) — product truth: users, purpose, positioning, hard
+  constraints, evidence on hand. Read before changing scope or UX direction.
+- `DESIGN.md` (root) — the design system: tokens (`dt-*`, `rx-*`, `wh-*`,
+  `bom-*`), typography, layout, components, do's/don'ts, plus the two
+  unreconciled visual eras and the known contradictions. Read before
+  writing any UI or touching existing styles.
 - `docs/system/ARCHITECTURE.md` — system design, request lifecycle, where
   to add features.
 - `docs/system/ROUTING.md` — full route table, adding routes.

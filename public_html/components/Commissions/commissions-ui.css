@@ -1,0 +1,751 @@
+/* Zlecenia produkcyjne — /commissions.
+
+   Baza wyglądu to receipts-ui.css (wczytywany przed tym plikiem, bez
+   zmian). Tutaj tylko to, co jest specyficzne dla tej strony — wszystko
+   pod .cx-page, żeby nic nie wyciekło na resztę aplikacji. */
+
+
+/* ---- Strona -------------------------------------------------------- */
+
+/* Pełne karty mają inline min-width 360px / max-width 400px — nadpisujemy je
+   w regule .cx-hrow-detail > .card (niżej). */
+.rx-page.cx-page {
+    max-width: 1600px;
+    /* Aktywny filtr typu — plakietka stanu filtra (te same wartości co
+       na /warehouse). */
+    --cx-filter-on:      #eaf2fd;
+    --cx-filter-on-line: #b9d0ee;
+    --cx-filter-on-ink:  #14508f;
+}
+
+@media (max-width: 991.98px) {
+    .rx-page.cx-page { padding-left: .75rem; padding-right: .75rem; }
+}
+
+
+/* ---- Nagłówek strony ----------------------------------------------- */
+
+.cx-page .cx-head-links { display: flex; flex-wrap: wrap; gap: .4rem; }
+
+
+/* ---- Kafelki filtrów: typ urządzenia | status ----------------------
+   Ten sam wzór co /warehouse. Dwie grupy obok siebie (rx-stat-groups
+   z receipts-ui.css), każda z podpisem. Kafelek wyłączony = biały,
+   ściszony pasek tonu; włączony = jasne tło, ramka i pełny pasek w
+   kolorze tonu. „Cała historia" jest neutralna; typy nie mają kafelka
+   „Wszystkie" — pusty wybór znaczy bez filtra. */
+
+.cx-page .cx-stat-groups { gap: .75rem 1.5rem; margin-bottom: .85rem; }
+.cx-page .cx-stat-group--types  { flex: 3 1 30rem; }
+.cx-page .cx-stat-group--status { flex: 2 1 20rem; }
+
+.cx-page .cx-filter-cards { flex-wrap: nowrap; gap: .5rem; }
+.cx-page .cx-filter-card {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: .5rem .85rem .45rem;
+}
+.cx-page .cx-filter-card .rx-stat-value { font-size: 1.35rem; }
+.cx-page .cx-filter-card .rx-stat-label {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    font-weight: 700;
+    letter-spacing: .02em;
+    white-space: nowrap;
+}
+.cx-page .cx-filter-card::before { opacity: .3; }
+.cx-page .cx-filter-card.is-active::before { opacity: 1; }
+.cx-page .cx-filter-card.is-zero:not(.is-active) .rx-stat-value { color: var(--rx-faint); }
+.cx-page .cx-filter-card.is-active .rx-stat-label,
+.cx-page .cx-filter-card.is-active .rx-stat-value { color: var(--dt-ink, var(--cx-tone-ink, var(--rx-ink))); }
+.cx-page .cx-filter-card:focus { box-shadow: none; }
+.cx-page .cx-filter-card:focus-visible { box-shadow: var(--rx-ring); }
+.cx-page .cx-filter-card.is-active:focus-visible { box-shadow: inset 0 0 0 1px var(--rx-tone), var(--rx-ring); }
+
+/* Typy: kolor z tokenów .dt--* (header.css). */
+.cx-page .cx-type-card { --rx-tone: var(--dt); --rx-tone-soft: var(--dt-soft); }
+.cx-page .cx-status-card--all { --rx-tone: var(--rx-muted); --rx-tone-soft: var(--rx-canvas); }
+
+/* Podpis grupy typów: łamie się na wąskim ekranie, plakietka stanu
+   filtra stoi po prawej. */
+.cx-page .cx-stat-group--types .rx-stat-group-head { gap: .35rem .5rem; }
+
+/* Historia: grupy typów i statusu stoją obok siebie. Nagłówek typów jest
+   wyższy o plakietkę stanu filtra, więc nagłówek statusów dostaje tę samą
+   wysokość — inaczej kafelki obu grup rozjeżdżają się w pionie. */
+@media (min-width: 576px) {
+    .cx-page .cx-stat-group--status .rx-stat-group-head { min-height: 1.95rem; }
+}
+
+/* Stan filtra typu: „Filtr: brak" (nic nie zaznaczone = nic nie filtrowane)
+   albo lista zaznaczonych typów. Plakietka i przycisk czyszczenia to jedna
+   grupka — nigdy nie rozjeżdżają się na osobne wiersze. */
+.cx-page .cx-type-state-wrap {
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+    gap: .35rem;
+    margin-left: auto;
+}
+.cx-page .cx-type-state {
+    padding: .12rem .6rem;
+    border: 1px solid var(--rx-line);
+    border-radius: 999px;
+    background: #fff;
+    font-size: .72rem;
+    font-weight: 600;
+    line-height: 1.6;
+    color: var(--rx-ink-2);
+    white-space: nowrap;
+}
+.cx-page .cx-type-state.is-on {
+    border-color: var(--cx-filter-on-line);
+    background: var(--cx-filter-on);
+    color: var(--cx-filter-on-ink);
+}
+
+/* „Wyczyść filtr" — pojawia się tylko przy aktywnym filtrze typu. */
+.cx-page .cx-type-clear {
+    display: inline-flex;
+    align-items: center;
+    gap: .3rem;
+    padding: .12rem .55rem;
+    border: 1px solid var(--rx-line);
+    border-radius: 999px;
+    background: #fff;
+    font-size: .72rem;
+    font-weight: 600;
+    line-height: 1.6;
+    color: var(--rx-ink-2);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+}
+.cx-page .cx-type-clear:hover { background: var(--rx-hover); border-color: #cfd8e3; color: var(--rx-ink); }
+.cx-page .cx-type-clear:focus-visible { outline: none; box-shadow: var(--rx-ring); }
+.cx-page .cx-type-clear .bi { font-size: .62rem; }
+/* [hidden] musi wygrać z `display: inline-flex` powyżej. */
+.cx-page .cx-type-clear[hidden] { display: none; }
+
+/* Statusy historii: te same odcienie co plakietki stanu (cx-tone--*). */
+.cx-page .cx-status-card--returned  { --rx-tone: #8a95a1; --rx-tone-soft: #eef1f4; --cx-tone-ink: #4a5560; }
+.cx-page .cx-status-card--cancelled { --rx-tone: #dc3545; --rx-tone-soft: #fdecee; --cx-tone-ink: #a71d2a; }
+.cx-page .cx-status-dot {
+    flex: 0 0 auto;
+    width: .55rem;
+    height: .55rem;
+    border-radius: 50%;
+    background: var(--rx-tone);
+}
+
+.cx-page .cx-stat-groups.is-loading .rx-stat-value { opacity: .45; }
+
+@media (max-width: 575.98px) {
+    .cx-page .cx-filter-cards { flex-wrap: wrap; }
+    /* Trzy kafelki typów w jednym rzędzie (jak statusy). */
+    .cx-page .cx-type-card,
+    .cx-page .cx-status-card { flex: 1 1 calc(33.333% - .34rem); }
+
+    /* Podpis grupy typów: etykieta i stan filtra w pierwszym rzędzie,
+       wyjaśnienie (długi tekst) pod nimi, na całą szerokość. */
+    .cx-page .cx-stat-group--types .rx-stat-group-label { order: 1; white-space: nowrap; }
+    .cx-page .cx-stat-group--types .cx-type-state-wrap { order: 2; }
+    .cx-page .cx-stat-group--types .rx-stat-group-hint { order: 3; flex: 1 1 100%; }
+}
+
+
+/* ---- Pasek filtrów (obie zakładki) --------------------------------- */
+
+/* Reguła z AGENTS.md: bootstrap-select w elemencie flex. */
+.cx-page .cx-toolbar .rx-tool,
+.cx-page .cx-toolbar .rx-tool .bootstrap-select { min-width: 0; }
+
+/* Wybór komponentów to główne narzędzie paska — dostaje najwięcej
+   miejsca; wyszukiwarka to szybki filtr tekstowy, więc jest węższa. */
+.cx-page .cx-toolbar .cx-tool--components { flex: 3 1 22rem; }
+.cx-page .cx-toolbar .cx-search--secondary { flex: 1 1 11rem; max-width: 16rem; }
+.cx-page .cx-toolbar .cx-tool--small    { flex: 0 1 10rem; }
+.cx-page .cx-toolbar .cx-tool--receiver { flex: 0 1 13rem; }
+.cx-page .cx-toolbar .cx-tool--priority { flex: 0 1 10.5rem; }
+
+/* Opcje i grupy w wyborze komponentów: kolorowa kropka typu (header.css). */
+.cx-page .cx-tool--components .dropdown-menu a.dt-opt .text::before {
+    content: "";
+    display: inline-block;
+    width: .5rem;
+    height: .5rem;
+    margin-right: .45rem;
+    border-radius: 50%;
+    background: var(--dt);
+    vertical-align: .05em;
+}
+.cx-page .cx-tool--components .dropdown-menu li.dropdown-header.dt-optgroup .text {
+    color: var(--dt-ink);
+    font-weight: 700;
+    letter-spacing: .04em;
+}
+/* Opis urządzenia (data-subtext) — w jednej linii obok nazwy. */
+.cx-page .cx-tool--components .dropdown-menu a.dt-opt .text small { margin-left: .35rem; }
+
+/* Wiersz 2 historii (okres i grupowanie): wyraźnie drugorzędny — jaśniejsze
+   tło i ramka, bez cienia, ciaśniej pod wierszem 1. */
+.cx-page .cx-toolbar--sub {
+    margin-top: .35rem;
+    padding: .35rem .5rem;
+    gap: .5rem;
+    background: var(--rx-canvas);
+    border-color: var(--rx-line-soft);
+    box-shadow: none;
+}
+.cx-page .cx-toolbar-label {
+    flex: 0 0 auto;
+    margin: 0 .1rem 0 .15rem;
+    font-size: .68rem;
+    font-weight: 700;
+    letter-spacing: .08em;
+    line-height: 1;
+    text-transform: uppercase;
+    color: var(--rx-muted);
+    white-space: nowrap;
+    user-select: none;
+}
+
+.cx-page .cx-group-toggle { min-height: 0; margin: 0 .25rem 0 0; white-space: nowrap; }
+.cx-page .cx-group-toggle .custom-control-label {
+    font-size: .8125rem;
+    color: var(--rx-muted);
+    cursor: pointer;
+    user-select: none;
+}
+.cx-page .cx-group-toggle .custom-control-input:checked ~ .custom-control-label { color: var(--rx-ink); }
+.cx-page .cx-group-toggle .custom-control-input:focus ~ .custom-control-label::before { box-shadow: var(--rx-ring); }
+
+/* Komórki paska filtrów: każda kontrolka we własnym kontenerze, żeby JS
+   mógł ją schować klasą d-none. */
+.cx-page .cx-toolbar .cx-cell { display: flex; align-items: center; min-width: 0; }
+.cx-page .cx-toolbar .cx-cell[hidden],
+.cx-page .cx-toolbar .rx-tool[hidden] { display: none !important; }
+
+/* Telefon: kontrolki na całą szerokość. */
+@media (max-width: 767.98px) {
+    .cx-page .cx-toolbar .cx-tool--components,
+    .cx-page .cx-toolbar .cx-search--secondary { flex: 1 1 100%; max-width: none; }
+}
+@media (max-width: 575.98px) {
+    .cx-page .cx-toolbar .rx-tool { flex: 1 1 100%; max-width: none; }
+    .cx-page .cx-toolbar .rx-toolbar-end { width: 100%; justify-content: space-between; }
+    .cx-page .cx-toolbar--sub .cx-toolbar-label { flex: 1 1 100%; margin: 0 0 .1rem .1rem; }
+}
+
+
+/* ---- Linijka podsumowania (+ górny pager w historii) ---------------- */
+
+.cx-page .cx-filterbar { flex-wrap: wrap; }
+.cx-page .cx-summary {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .25rem .75rem;
+    min-width: 0;
+}
+.cx-page .cx-summary #workSummary,
+.cx-page .cx-summary #histSummary { font-size: .85rem; color: var(--rx-muted); }
+.cx-page .cx-summary .rx-link-btn { font-size: .8rem; }
+
+/* Pager: ten sam wzór co /warehouse (rx-pager z receipts-ui.css). */
+.cx-page .cx-pager-top { flex: 0 0 auto; margin-left: auto; }
+.cx-page .cx-pager-top:empty { display: none; }
+.cx-page .cx-pager-top .rx-pager-current { min-width: 7.5rem; }
+.cx-page .cx-pager-bottom { margin-top: .25rem; }
+.cx-page .cx-pager-bottom:empty { display: none; }
+
+
+/* ---- Panel, siatka kart (Do wykonania) i wiersze (Historia) -------- */
+
+.cx-page .cx-panel { position: relative; }
+
+/* Panel w trakcie wczytywania — przygaszona lista. */
+.cx-page .cx-panel.is-loading .cx-list { opacity: .45; pointer-events: none; }
+
+/* Układ kontenerów należy do tej warstwy CSS (bez d-flex w markupie —
+   Bootstrap 4 daje mu display:flex !important). Lista „Do wykonania"
+   (#workList) ma własne reguły niżej, w sekcji .cx-wd. */
+.cx-page #histList {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    padding: 0;
+}
+.cx-page #histList:empty { padding: 0; }
+
+/* Pełna karta w rozwiniętym wierszu historii ma inline min-width 360px /
+   max-width 400px — szerokość wyznacza kontener. margin:0 !important bije .m-2. */
+.cx-page .cx-hrow-detail > .card {
+    min-width: 0 !important;
+    max-width: none !important;
+    width: 100%;
+    margin: 0 !important;
+}
+
+
+/* ---- Karta zlecenia (cx-commission) -------------------------------- */
+
+/* Jedna biała powierzchnia dla każdej karty; stan niesie podpisana plakietka,
+   a lewy pasek (--cx-prio) to osobny kanał: priorytet. */
+.cx-page .cx-commission {
+    --cx-t-bg: #e8f1ff; --cx-t-ink: #0050a6; --cx-t-dot: #007bff;
+    background: #fff;
+    text-align: left;
+    color: var(--rx-ink);
+}
+.cx-page .cx-tone--active    { --cx-t-bg: #e8f1ff; --cx-t-ink: #0050a6; --cx-t-dot: #007bff; }
+.cx-page .cx-tone--completed { --cx-t-bg: #e6f5eb; --cx-t-ink: #1b6e30; --cx-t-dot: #28a745; }
+.cx-page .cx-tone--returned  { --cx-t-bg: #eef1f4; --cx-t-ink: #4a5560; --cx-t-dot: #8a95a1; }
+.cx-page .cx-tone--cancelled { --cx-t-bg: #fdecee; --cx-t-ink: #a71d2a; --cx-t-dot: #dc3545; }
+
+/* Nagłówek */
+.cx-page .cx-head { padding: .75rem .85rem .6rem; border-bottom: 1px solid var(--rx-line); }
+.cx-page .cx-head-top { display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem; }
+.cx-page .cx-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+}
+.cx-page .cx-state {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: .3rem;
+    padding: .1rem .5rem;
+    border-radius: 999px;
+    background: var(--cx-t-bg);
+    color: var(--cx-t-ink);
+    font-size: .7rem;
+    font-weight: 600;
+    line-height: 1.5;
+    white-space: nowrap;
+}
+.cx-page .cx-state-dot { width: .45rem; height: .45rem; border-radius: 50%; background: var(--cx-t-dot); }
+
+.cx-page .cx-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .1rem .6rem;
+    margin-top: .2rem;
+    font-size: .8rem;
+    color: var(--rx-muted);
+    overflow-wrap: anywhere;
+}
+/* Wersja przychodzi z backendu jako HTML (" Wersja: <b>A</b>"): spacja
+   na początku znika we flexie, a pogrubienie wyciszamy. */
+.cx-page .cx-ver b { font-weight: inherit; color: var(--rx-ink); }
+.cx-page .cx-ver:empty { display: none; }
+
+.cx-page .cx-head-sub { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-top: .35rem; }
+.cx-page .cx-desc-toggle {
+    padding: 0;
+    border: 0;
+    background: none;
+    font-size: .8rem;
+    color: var(--rx-muted);
+    cursor: pointer;
+}
+.cx-page .cx-desc-toggle:hover { color: var(--rx-ink); }
+.cx-page .cx-desc-toggle:focus-visible { outline: 2px solid var(--rx-accent); outline-offset: 2px; border-radius: .2rem; }
+.cx-page .cx-desc-toggle .bi { font-size: .7rem; display: inline-block; transition: transform .15s ease; }
+.cx-page .cx-desc-toggle:not(.collapsed) .bi { transform: rotate(180deg); }
+.cx-page .cx-desc { margin-top: .4rem; font-size: .8rem; color: var(--rx-muted); overflow-wrap: anywhere; }
+
+/* Chip priorytetu: tylko Pilny / Krytyczny; reszta to szum. */
+.cx-page .cx-prio-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: .3rem;
+    padding: .05rem .5rem;
+    border: 1px solid var(--rx-line);
+    border-radius: 999px;
+    background: #fff;
+    color: var(--rx-ink-2);
+    font-size: .7rem;
+    font-weight: 600;
+    line-height: 1.5;
+}
+.cx-page .cx-prio-dot { width: .45rem; height: .45rem; border-radius: 50%; background: var(--cx-prio, #adb5bd); }
+.cx-page .cx-prio-chip[data-prio="Brak"],
+.cx-page .cx-prio-chip[data-prio="Standardowy"],
+.cx-page .cx-prio-chip[data-prio=""] { display: none; }
+.cx-page .cx-prio-chip[data-prio="Pilny"] .cx-prio-dot { background: #f0ad00; }
+.cx-page .cx-prio-chip[data-prio="Krytyczny"] .cx-prio-dot { background: #dc3545; }
+
+/* Treść */
+.cx-page .cx-body { flex: 1 1 auto; padding: .7rem .85rem .8rem; }
+.cx-page .cx-badge-row { margin-bottom: .45rem; }
+.cx-page .cx-badge-row[hidden] { display: none; }
+
+.cx-page .cx-label {
+    font-size: .7rem;
+    font-weight: 600;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+    color: var(--rx-muted);
+    line-height: 1.3;
+}
+.cx-page .cx-hero-num {
+    font-size: 1.6rem;
+    font-weight: 700;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Tor zawsze tej samej wysokości i wyraźnie widoczny (jasnoszary z
+   cienką ramką) — pusty tor przy 0% ma wyglądać na "jeszcze nie zaczęte". */
+.cx-page .cx-progress {
+    flex: 0 0 auto;
+    height: .4rem;
+    margin: .5rem 0 .75rem;
+    border-radius: 999px;
+    background: #dde3ea;
+    box-shadow: inset 0 0 0 1px #cfd6df;
+    overflow: hidden;
+}
+.cx-page .cx-progress-fill { height: 100%; min-width: 0; border-radius: 999px; background: var(--cx-t-dot); }
+
+/* "Do wykonania" i pasek tylko dla aktywnych zleceń. Ukończone, zwrócone
+   i anulowane mają 0 do wykonania — stan niesie plakietka, zostaje rząd
+   trzech liczb. */
+.cx-page .cx-commission:not(.cx-tone--active) .cx-hero,
+.cx-page .cx-commission:not(.cx-tone--active) .cx-progress { display: none; }
+
+.cx-page .cx-figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+.cx-page .cx-fig-num {
+    font-size: 1.05rem;
+    font-weight: 600;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+}
+.cx-page .cx-fig .cx-label { font-size: .7rem; letter-spacing: 0; overflow-wrap: anywhere; }
+
+/* Stopka */
+.cx-page .cx-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+    padding: .35rem .5rem .35rem .85rem;
+    border-top: 1px solid var(--rx-line);
+    font-size: .75rem;
+    color: var(--rx-muted);
+}
+.cx-page .cx-date { white-space: nowrap; }
+.cx-page .cx-foot-actions { display: flex; align-items: center; gap: .1rem; }
+.cx-page .cx-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    border: 0;
+    border-radius: .35rem;
+    background: none;
+    color: var(--rx-muted);
+    font-size: 1.05rem;
+    cursor: pointer;
+}
+.cx-page .cx-icon-btn:hover { background: #eef1f4; color: var(--rx-ink); }
+.cx-page .cx-icon-btn:focus-visible { outline: 2px solid var(--rx-accent); outline-offset: 1px; }
+
+
+/* ---- Plakietka typu urządzenia (SKU / THT / SMD) -------------------- */
+
+/* Wspólna plakietka .dt-badge z header.css. W wierszu urządzenia („Do
+   wykonania") stoi w kolumnie siatki o stałej szerokości, w wierszu
+   historii — przed nazwą. */
+.cx-page .cx-wd-type.dt-badge { justify-self: start; min-width: 2.7rem; margin-right: 0; }
+.cx-page .cx-hrow-name .dt-badge { margin-right: .4rem; }
+
+
+/* ---- Zakładka „Do wykonania": lista urządzeń ------------------------ */
+
+.cx-page .cx-work-list { display: block; }
+.cx-page .cx-panel.is-loading .cx-work-list { opacity: .45; pointer-events: none; }
+
+/* Nagłówek odbiorcy (tylko admin). */
+.cx-page .cx-wg-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .3rem .55rem;
+    padding: .65rem 1rem .55rem;
+    background: var(--rx-canvas);
+    border-bottom: 1px solid var(--rx-line);
+    font-size: .85rem;
+}
+.cx-page .cx-wg-head:not(:first-child) { border-top: 1px solid var(--rx-line); }
+.cx-page .cx-wg-avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.6rem;
+    height: 1.6rem;
+    border-radius: 50%;
+    background: var(--rx-accent-soft);
+    color: var(--rx-accent-ink);
+    font-size: .85rem;
+}
+.cx-page .cx-wg-name { font-weight: 700; color: var(--rx-ink); }
+.cx-page .cx-wg-meta { display: inline-flex; flex-wrap: wrap; gap: .35rem; color: var(--rx-muted); }
+.cx-page .cx-wg-meta b { color: var(--rx-ink-2); font-variant-numeric: tabular-nums; }
+
+/* Wiersz urządzenia. Lewy pasek = najwyższy priorytet wśród jego zleceń.
+   Kolumny mają stałe szerokości, żeby liczby w kolejnych wierszach
+   stały w jednej linii (każdy wiersz to osobna siatka). */
+.cx-page .cx-wd {
+    border-bottom: 1px solid var(--rx-line);
+    box-shadow: inset 4px 0 0 0 var(--cx-prio, transparent);
+}
+.cx-page .cx-wd:last-child { border-bottom: 0; }
+
+.cx-page .cx-wd-row {
+    display: grid;
+    grid-template-columns: 1rem 2.7rem minmax(0, 1fr) 9.5rem 6.5rem 11rem;
+    grid-template-areas: "chev type main count qty launch";
+    align-items: center;
+    gap: .35rem .9rem;
+    padding: .7rem 1rem .7rem 1.1rem;
+    cursor: pointer;
+    transition: background-color .12s ease;
+}
+.cx-page .cx-wd-row:hover { background: var(--rx-hover); }
+.cx-page .cx-wd-row:focus { outline: none; }
+.cx-page .cx-wd-row:focus-visible { box-shadow: inset var(--rx-ring); }
+.cx-page .cx-wd.is-open > .cx-wd-row { background: #f1f5fb; }
+
+.cx-page .cx-wd-chevron { grid-area: chev; display: inline-flex; color: var(--rx-faint); font-size: .8rem; }
+.cx-page .cx-wd-chevron .bi { display: inline-block; transition: transform .15s ease; }
+.cx-page .cx-wd.is-open .cx-wd-chevron .bi { transform: rotate(90deg); color: var(--rx-accent); }
+
+.cx-page .cx-wd-type { grid-area: type; }
+
+.cx-page .cx-wd-main { grid-area: main; min-width: 0; }
+.cx-page .cx-wd-name {
+    font-size: .95rem;
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--rx-ink);
+    overflow-wrap: anywhere;
+}
+.cx-page .cx-wd-sub {
+    display: flex;
+    align-items: baseline;
+    min-width: 0;
+    margin-top: .1rem;
+    font-size: .8rem;
+    color: var(--rx-muted);
+}
+.cx-page .cx-wd-desc {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.cx-page .cx-wd-variant { flex: 0 0 auto; white-space: nowrap; color: var(--rx-faint); }
+.cx-page .cx-wd-desc:empty,
+.cx-page .cx-wd-variant:empty { display: none; }
+.cx-page .cx-wd-desc:not(:empty) + .cx-wd-variant:not(:empty)::before { content: "·"; margin: 0 .4rem; }
+
+.cx-page .cx-wd-count {
+    grid-area: count;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    text-align: right;
+    white-space: nowrap;
+}
+.cx-page .cx-wd-count-main { font-size: .82rem; font-weight: 600; color: var(--rx-ink-2); }
+.cx-page .cx-wd-count-sub { font-size: .72rem; color: var(--rx-faint); font-variant-numeric: tabular-nums; }
+
+/* Ilość „do wykonania" — druga najważniejsza wartość po nazwie. */
+.cx-page .cx-wd-qty {
+    grid-area: qty;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    text-align: right;
+}
+.cx-page .cx-wd-qty-num {
+    font-size: 1.25rem;
+    font-weight: 700;
+    line-height: 1.1;
+    color: var(--rx-ink);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.cx-page .cx-wd-qty-label {
+    font-size: .66rem;
+    font-weight: 600;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+    color: var(--rx-muted);
+}
+
+.cx-page .cx-wd-launch { grid-area: launch; justify-self: end; margin: 0; }
+.cx-page .cx-wd-launch .btn { white-space: nowrap; }
+/* Brak formularza produkcji dla SKU — kolumna zostaje pusta. */
+.cx-page .cx-wd-launch[data-device-type="sku"] { display: none; }
+
+/* Wiersze zleceń pod rozwiniętym urządzeniem. */
+.cx-page .cx-wd-items { display: none; border-top: 1px solid var(--rx-line-soft); }
+.cx-page .cx-wd.is-open > .cx-wd-items { display: block; }
+
+.cx-page .cx-wc {
+    display: grid;
+    grid-template-columns: 3.5rem minmax(0, 1fr) auto 6.5rem 5.5rem 2rem;
+    grid-template-areas: "id wh qty state date act";
+    align-items: center;
+    gap: .25rem .9rem;
+    padding: .4rem 1rem .4rem 4.75rem;
+    background: #fbfcfe;
+    border-top: 1px solid var(--rx-line-soft);
+    box-shadow: inset 4px 0 0 0 var(--cx-prio, transparent);
+    font-size: .8rem;
+}
+.cx-page .cx-wc:first-child { border-top: 0; }
+.cx-page .cx-wc:hover { background: #f3f6fa; }
+
+.cx-page .cx-wc-id { grid-area: id; font-weight: 600; color: var(--rx-muted); font-variant-numeric: tabular-nums; }
+.cx-page .cx-wc-wh {
+    grid-area: wh;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--rx-ink-2);
+}
+.cx-page .cx-wc-wh .bi { color: var(--rx-faint); }
+.cx-page .cx-wc-qty {
+    grid-area: qty;
+    display: inline-flex;
+    gap: .9rem;
+    white-space: nowrap;
+    color: var(--rx-muted);
+    font-variant-numeric: tabular-nums;
+}
+.cx-page .cx-wc-qty b { font-weight: 600; color: var(--rx-ink); }
+.cx-page .cx-wc-due b { color: var(--rx-accent-ink); }
+.cx-page .cx-wc-state { grid-area: state; }
+.cx-page .cx-wc-date { grid-area: date; text-align: right; white-space: nowrap; color: var(--rx-muted); }
+.cx-page .cx-wc-actions { grid-area: act; justify-self: end; }
+.cx-page .cx-wc-actions .cx-icon-btn { width: 1.75rem; height: 1.75rem; font-size: .95rem; }
+
+/* Wąski ekran: urządzenie w dwóch–trzech liniach, zlecenie łamie ilości. */
+@media (max-width: 767.98px) {
+    .cx-page .cx-wd-row {
+        grid-template-columns: 1rem auto minmax(0, 1fr) auto;
+        grid-template-areas:
+            "chev type main   main"
+            ".    count count qty"
+            ".    launch launch launch";
+        padding: .65rem .75rem .65rem .9rem;
+    }
+    .cx-page .cx-wd-count { align-items: flex-start; text-align: left; }
+    .cx-page .cx-wd-launch { justify-self: start; }
+    .cx-page .cx-wd-desc { white-space: normal; }
+
+    .cx-page .cx-wc {
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        grid-template-areas:
+            "id    wh   act"
+            "qty   qty  qty"
+            "state date date";
+        padding: .5rem .75rem .5rem 1.6rem;
+    }
+    .cx-page .cx-wc-qty { flex-wrap: wrap; gap: .15rem .8rem; }
+}
+/* ---- Wiersz historii ------------------------------------------------ */
+
+.cx-page .cx-hrow-wrap { border-bottom: 1px solid var(--rx-line); }
+.cx-page .cx-hrow-wrap:last-child { border-bottom: 0; }
+
+.cx-page .cx-hrow {
+    display: grid;
+    grid-template-columns: 2rem minmax(0, 2.2fr) minmax(0, 1.2fr) minmax(0, 1.8fr) auto 6.5rem 2rem;
+    align-items: center;
+    gap: .25rem .75rem;
+    padding: .5rem .5rem .5rem .6rem;
+    background: #fff;
+    box-shadow: -5px 0 0 0 var(--cx-prio, transparent);
+    font-size: .85rem;
+    transition: background-color .12s ease;
+}
+.cx-page .cx-hrow:hover { background: #f7f9fb; }
+.cx-page .cx-hrow.is-open { background: #f1f5f9; }
+
+.cx-page .cx-hrow-cell { min-width: 0; overflow-wrap: anywhere; }
+.cx-page .cx-hrow-name { font-weight: 600; line-height: 1.25; }
+.cx-page .cx-hrow-sub { font-size: .75rem; color: var(--rx-muted); }
+.cx-page .cx-hrow-sub:empty { display: none; }
+.cx-page .cx-hrow-sub b { font-weight: inherit; color: var(--rx-ink); }
+.cx-page .cx-hrow-group { margin-top: .2rem; font-size: .75rem; }
+.cx-page .cx-hrow-group[hidden] { display: none; }
+.cx-page .cx-hrow-recv { color: var(--rx-ink-2); }
+.cx-page .cx-hrow-recv .bi,
+.cx-page .cx-hrow-date .bi { color: var(--rx-muted); }
+
+.cx-page .cx-hrow-qty { display: flex; flex-wrap: wrap; gap: 0 .9rem; color: var(--rx-muted); font-size: .78rem; }
+.cx-page .cx-hrow-qty b { color: var(--rx-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.cx-page .cx-hrow-date { font-size: .78rem; color: var(--rx-muted); white-space: nowrap; }
+.cx-page .cx-hrow-actions { justify-self: end; }
+
+/* Anulowane: wiersz wyciszony, ale czytelny. */
+.cx-page .cx-hrow.cx-tone--cancelled .cx-hrow-name { color: var(--rx-muted); text-decoration: line-through; text-decoration-color: rgba(220, 53, 69, .45); }
+
+.cx-page .cx-hrow-toggle { width: 1.8rem; height: 1.8rem; }
+.cx-page .cx-hrow-toggle .bi { display: inline-block; font-size: .85rem; transition: transform .15s ease; }
+.cx-page .cx-hrow.is-open .cx-hrow-toggle .bi,
+.cx-page .cx-hrow-toggle:not(.collapsed) .bi { transform: rotate(180deg); }
+
+/* Rozwinięta pełna karta. */
+.cx-page .cx-hrow-detail {
+    padding: .75rem .75rem .9rem 3.2rem;
+    background: #f7f9fb;
+    border-top: 1px dashed var(--rx-line);
+}
+.cx-page .cx-hrow-detail > .card { max-width: 26rem !important; }
+
+/* Wąskie ekrany: wiersz układa się w dwie linie. */
+@media (max-width: 991.98px) {
+    .cx-page .cx-hrow {
+        grid-template-columns: 2rem minmax(0, 1fr) auto 2rem;
+        grid-template-areas:
+            "tg dev  st act"
+            "tg recv recv recv"
+            "tg qty  qty  date";
+    }
+    .cx-page .cx-hrow-toggle  { grid-area: tg; align-self: start; }
+    .cx-page .cx-hrow-device  { grid-area: dev; }
+    .cx-page .cx-hrow-state   { grid-area: st; }
+    .cx-page .cx-hrow-actions { grid-area: act; }
+    .cx-page .cx-hrow-recv    { grid-area: recv; }
+    .cx-page .cx-hrow-qty     { grid-area: qty; }
+    .cx-page .cx-hrow-date    { grid-area: date; justify-self: end; }
+    .cx-page .cx-hrow-detail  { padding-left: .75rem; }
+    .cx-page .cx-hrow-detail > .card { max-width: none !important; }
+}
+
+
+/* ---- Ograniczony ruch (na końcu, żeby wygrać kolejnością) ----------- */
+
+@media (prefers-reduced-motion: reduce) {
+    .cx-page .cx-wd-row,
+    .cx-page .cx-wd-chevron .bi,
+    .cx-page .cx-hrow-toggle .bi { transition: none; }
+}
+

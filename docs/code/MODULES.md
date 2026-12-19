@@ -612,16 +612,15 @@ The "Potwierdź odpowiedź" step for PO now opens a DEDICATED one-step page — 
 
 ---
 
-## 10. Profile/ — User Profile Management (11 files)
+## 10. Profile/ — User Profile Management (2 files)
 
-**Purpose:** Personal user profile view, password change, warehouse view, and devices-produced management.
+**Purpose:** Personal user profile view and password change.
 
 **Key files:**
 - `profile-view.php` — Main profile with password change form
-- `warehouse-view.php` — User's warehouse stock view
-- `devices-produced-view.php` — Devices user can produce
+- `change-password.php` — Password change handler
 
-**Routes:** `/profile`, `/profile/warehouse`, `/profile/devices-produced`
+**Routes:** `/profile`, `/profile/devices-produced`
 
 **Key Utils classes:**
 - `Atte\Utils\UserRepository` — User data access
@@ -635,7 +634,9 @@ The "Potwierdź odpowiedź" step for PO now opens a DEDICATED one-step page — 
 
 **Notable behaviors:**
 - Password change requires old password verification
-- Warehouse view shows user's assigned warehouse stock
+- The old "Mój Magazyn" page (`/profile/warehouse`, module `Profile/Warehouse/`) was
+  removed — the warehouse state is now served by the redesigned `/warehouse` page
+  (see §12); `/profile/warehouse` only redirects there
 - Devices-produced shows which THT/SMD devices the user is allowed to produce
 
 ---
@@ -673,31 +674,53 @@ The "Potwierdź odpowiedź" step for PO now opens a DEDICATED one-step page — 
 
 ---
 
-## 12. Warehouse/ — Stock Views (4 files)
+## 12. Warehouse/ — Stock Views (3 files)
 
 **Purpose:** View current stock levels across all warehouses. Supports correction of stock quantities.
 
 **Key files:**
-- `warehouse-view.php` — Main warehouse stock table
+- `warehouse-view.php` — Page shell (header, counters, toolbar, list panel, correction modal)
+- `warehouse-view.js` — List rendering, filters, pagination, correction modal
+- `warehouse-ui.css` — Styles specific to this page (on top of `receipts-ui.css`)
+- `warehouse-table.php` — AJAX endpoint: stock rows, summary, pagination
 - `correct-warehouse.php` — AJAX endpoint for stock correction
-- `warehouse-table-item-template.php` — Table row template
 
-**Routes:** `/warehouse`
+**Routes:** `/warehouse` (`/profile/warehouse` redirects here)
 
 **Key Utils classes:**
 - `Atte\Utils\ComponentRenderer\SelectRenderer` — Component selects
+- `Atte\Utils\ViewMode` — Admin / own scope (session)
+- `Atte\Utils\TransferGroupManager` — Correction history groups
 - `Atte\DB\MsaDB` — MSA database
 
 **Database tables:**
 - `list__sku`, `list__tht`, `list__smd`, `list__parts` — Device/component definitions
 - `inventory__sku`, `inventory__tht`, `inventory__smd`, `inventory__parts` — Stock quantities
-- `magazine__list` — Warehouse definitions (main vs external)
+- `magazine__list`, `magazine__type` — Warehouse definitions (main vs external)
 
 **Notable behaviors:**
-- Shows stock split by: main warehouses, external warehouses, total
-- Correct warehouse modal allows manual stock adjustment
-- Pagination support for large component lists
-- Default view shows Parts type
+- Two scopes, decided by the session (`ViewMode`): admin mode shows every
+  magazine, normal mode shows only the magazine assigned to the logged-in user
+- Quantities are aggregated in SQL only (`SUM(qty)` after `is_cancelled = 0`);
+  `total` excludes disabled magazines (`magazine__list.isActive = 0`); negative
+  states are reported as they are (never clamped to zero)
+- The row set is **non-zero net** (a component whose net over active
+  magazines is 0 is not a row); an explicit `search` / `components[]` filter
+  replaces that base set with the whole matching catalogue, so an admin can
+  add stock to a component that has none
+- One query for the page **and** the counter (`COUNT(*) OVER ()` /
+  `SUM(...) OVER ()`, MariaDB 10.4) plus one grouped query for the magazine
+  breakdown of the current page — no query per component
+- Performance depends on the covering index `idx_wh_stock`
+  (`<type>_id, is_cancelled, sub_magazine_id, qty`) on every `inventory__*`
+  table — `public_html/migrations/2026_11_27_warehouse_stock_index.sql`
+  (online, idempotent, data untouched). The endpoint detects it via
+  `information_schema` and forces it; without it the page still works but
+  is ~2× slower (admin list ~1.35 s → ~0.69 s locally)
+- Correct warehouse modal allows manual stock adjustment (the difference is
+  written as a new inventory row, `input_type_id = 3`, grouped by
+  `TransferGroupManager`); in normal mode the user may correct only their own
+  magazine (server rejects anything else with HTTP 403)
 
 ---
 
@@ -734,7 +757,7 @@ The "Potwierdź odpowiedź" step for PO now opens a DEDICATED one-step page — 
 | `/commissions` | Commissions/ |
 | `/notification` | Notification/ |
 | `/profile` | Profile/ |
-| `/profile/warehouse` | Profile/ |
+| `/profile/warehouse` | Redirect → `/warehouse` |
 | `/profile/devices-produced` | Profile/ |
 | `/admin/bom/upload` | Admin/BOM/Upload/ |
 | `/admin/bom/edit` | Admin/BOM/Edit/ |

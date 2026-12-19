@@ -22,7 +22,8 @@ Read these documents in order to ramp up efficiently:
 8. [procurement/PLAN.md](./procurement/PLAN.md) — **Procurement module** status, P1–P6 changelog, and historical design record. Read first if you need to understand the procurement domain.
 9. [INTEGRATIONS.md](./operations/INTEGRATIONS.md) — Google Sheets sync and FlowPin integration details
 10. [CRON.md](./operations/CRON.md) — Scheduled jobs; what runs automatically and when
-11. [STACK.md](./reference/STACK.md) — Technology stack; PHP 8.0+, MySQL 5.7+, dependencies
+11. [WAREHOUSE_INDEX_RUNBOOK.md](./operations/WAREHOUSE_INDEX_RUNBOOK.md) — Runbook: adding the `idx_wh_stock` covering index to `inventory__*` on production (command, expected output, verification, rollback)
+12. [STACK.md](./reference/STACK.md) — Technology stack; PHP 8.0+, MySQL 5.7+, dependencies
 
 ---
 
@@ -42,7 +43,10 @@ Read these documents in order to ramp up efficiently:
 | [procurement/PO_ITEM_DELIVERY_DATE.md](./procurement/PO_ITEM_DELIVERY_DATE.md) | Per-line delivery dates on a PO (`purchase__order_item.expected_delivery_date`) — schema change, migration script, UI behaviour | When touching PO delivery dates / the respond page |
 | [INTEGRATIONS.md](./operations/INTEGRATIONS.md) | Google Sheets export/import, FlowPin data ingestion | Eighth — when working on external integrations |
 | [CRON.md](./operations/CRON.md) | All scheduled jobs (6 historic scripts) + reference to one-shot procurement tooling (`migrate-to-procurement-schema`, `seed-component-procurement-from-gsheet`); what each does | Ninth — before modifying or adding cron jobs |
+| [WAREHOUSE_INDEX_RUNBOOK.md](./operations/WAREHOUSE_INDEX_RUNBOOK.md) | Runbook for the `idx_wh_stock` covering index on `inventory__*` (production command, expected output, verification, rollback, what needs prod access) | Before applying the warehouse stock index on prod |
 | [STACK.md](./reference/STACK.md) | PHP 8.0+, MySQL 5.7+, required extensions, tooling | Tenth — environment setup and dependency questions |
+| [../PRODUCT.md](../PRODUCT.md) | **Product truth** — users, purpose, positioning, operating context, hard constraints, evidence on hand (root file) | Before changing scope, UX direction, or adding a module |
+| [../DESIGN.md](../DESIGN.md) | **Design system** — tokens (`dt-*`, `rx-*`, `wh-*`, `bom-*`), typography, layout, components, do's/don'ts (root file) | Before writing any new UI or touching existing styles |
 
 ---
 
@@ -51,6 +55,9 @@ Read these documents in order to ramp up efficiently:
 ```
 docs/
 ├── INDEX.md                  ← you are here
+├── TODO.md                   ← current work status and open items (PL)
+├── design/                   ← frozen design contracts (/warehouse, /commissions)
+├── testing/                  ← manual test plans
 ├── system/
 │   ├── ARCHITECTURE.md
 │   ├── CODEBASE_MAP.md

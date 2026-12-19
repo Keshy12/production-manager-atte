@@ -13,7 +13,7 @@ atte_ms_NEW/
 ├── docs/                    # Documentation (this folder)
 ├── public_html/              # Webroot — all HTTP-accessible files
 │   ├── assets/              # Static assets (img, js, layout)
-│   ├── components/          # 19 module directories (121 PHP files)
+│   ├── components/          # 18 module directories (121 PHP files)
 │   └── var/                 # Runtime storage (locks, logs)
 ├── src/
 │   ├── classes/             # PHP class library (Api, DB, Utils)
@@ -27,7 +27,7 @@ atte_ms_NEW/
 
 ## 2. `public_html/components/` — Module Directories
 
-All 19 modules listed with full path, purpose, and PHP file count. The `Admin/` and `Profile/` parents each contain sub-modules that are first-class modules in their own right (no nesting).
+All 18 modules listed with full path, purpose, and PHP file count. The `Admin/` and `Profile/` parents each contain sub-modules that are first-class modules in their own right (no nesting).
 
 | Module Path | Purpose                                              | Files |
 |-------------|------------------------------------------------------|-------|
@@ -46,10 +46,9 @@ All 19 modules listed with full path, purpose, and PHP file count. The `Admin/` 
 | `Production/` | THT/SMD production entry, rollback, last-production  | 6 |
 | `Profile/` | Profile landing page                                 | 2 |
 | `Profile/DevicesProduced/` | User's devices-produced view                         | 4 |
-| `Profile/Warehouse/` | User's own warehouse view                            | 5 |
 | `Transfer/` | Transfer workflow, component selection, confirmation | 7 |
 
-| `Warehouse/` | Admin/manager stock view, correct-warehouse          | 4 |
+| `Warehouse/` | Admin/manager stock view, correct-warehouse          | 3 |
 | `tests/` | Test harness                                         | 1 |
 
 ---
@@ -117,7 +116,7 @@ Single switch-based router (no framework). All routes map to `public_html/compon
 | `/commissions` | Commission management |
 | `/notification` | User notifications |
 | `/profile` | User profile |
-| `/profile/warehouse` | User's warehouse |
+| `/profile/warehouse` | Redirect-only route (→ `/warehouse`) |
 | `/profile/devices-produced` | Produced devices |
 | `/admin/bom/upload` | BOM CSV upload |
 | `/admin/bom/edit` | BOM editor |

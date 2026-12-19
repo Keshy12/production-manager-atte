@@ -716,21 +716,17 @@ function confirmCancelSession(sessionId, sessionIdStr, transferCount) {
  */
 function getDeviceTypeBadge(deviceType) {
     if (!deviceType) return '';
-    const classes = {
-        'sku': 'badge-primary',
-        'tht': 'badge-success',
-        'smd': 'badge-info',
-        'parts': 'badge-warning'
-    };
+    // Kolory typów: header.css (.dt-badge + .dt--sku/.dt--tht/.dt--smd/.dt--parts).
     const typeNames = {
         'sku': 'SKU',
         'tht': 'THT',
         'smd': 'SMD',
         'parts': 'PARTS'
     };
-    const badgeClass = classes[deviceType.toLowerCase()] || 'badge-secondary';
-    const displayName = typeNames[deviceType.toLowerCase()] || deviceType.toUpperCase();
-    return `<span class="badge badge-sm ${badgeClass}">${displayName}</span>`;
+    const type = deviceType.toLowerCase();
+    const badgeClass = typeNames[type] ? `dt-badge dt--${type}` : 'badge badge-sm badge-secondary';
+    const displayName = typeNames[type] || deviceType.toUpperCase();
+    return `<span class="${badgeClass}">${displayName}</span>`;
 }
 
 /**

@@ -898,13 +898,13 @@ function renderPagination() {
     const html = `<div class="d-flex flex-column align-items-center mb-3">
         <div class="text-muted small mb-2">Wyświetlanie <strong>${(currentPage-1)*itemsPerPage+1}-${isC?currentPage*itemsPerPage:Math.min(currentPage*itemsPerPage, totalCount)}</strong> z <strong>${disp}</strong> elementów</div>
         <div class="btn-group btn-group-sm">
-            <button class="btn btn-outline-primary pagination-btn" data-action="first" ${currentPage===1?'disabled':''}><i class="bi bi-chevron-double-left"></i></button>
-            <button class="btn btn-outline-primary pagination-btn" data-action="prev" ${currentPage===1?'disabled':''}><i class="bi bi-chevron-left"></i></button>
+            <button class="btn btn-outline-primary pagination-btn" data-action="first" aria-label="Pierwsza strona" ${currentPage===1?'disabled':''}><i class="bi bi-chevron-double-left" aria-hidden="true"></i></button>
+            <button class="btn btn-outline-primary pagination-btn" data-action="prev" aria-label="Poprzednia strona" ${currentPage===1?'disabled':''}><i class="bi bi-chevron-left" aria-hidden="true"></i></button>
             <div class="btn-group">
                 <button type="button" class="btn btn-primary dropdown-toggle" data-toggle="dropdown">${currentPage}</button>
                 <div class="dropdown-menu" style="max-height: 300px; overflow-y: auto;">${buildPageDropdownItems(pages)}</div>
             </div>
-            <button class="btn btn-outline-primary pagination-btn" data-action="next" ${!hasNextPage?'disabled':''}><i class="bi bi-chevron-right"></i></button>
+            <button class="btn btn-outline-primary pagination-btn" data-action="next" aria-label="Następna strona" ${!hasNextPage?'disabled':''}><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
         </div>
     </div>`;
     $("#paginationTop, #paginationBottom").html(html);
@@ -926,7 +926,8 @@ function buildPageDropdownItems(totalPages) {
 function getPolishPlural(c, s, f, m) { if (c===1) return s; if (c%10>=2 && c%10<=4 && (c%100<10 || c%100>=20)) return f; return m; }
 function formatDateTime(ts) { return ts ? ts.replace(' ', '<br><small>') + '</small>' : ''; }
 function escapeHtml(t) { if (!t) return ''; const map = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'}; return t.toString().replace(/[&<>"']/g, m => map[m]); }
-function getDeviceTypeBadge(t) { if (!t) return ''; const cls = {'sku': 'badge-primary', 'tht': 'badge-success', 'smd': 'badge-info', 'parts': 'badge-warning'}; return `<span class="badge ${cls[t.toLowerCase()] || 'badge-secondary'} mr-1">${t.toUpperCase()}</span>`; }
+// Kolory typów: header.css (.dt-badge + .dt--sku/.dt--tht/.dt--smd/.dt--parts).
+function getDeviceTypeBadge(t) { if (!t) return ''; const type = t.toLowerCase(); const known = ['sku', 'tht', 'smd', 'parts'].includes(type); return `<span class="${known ? `dt-badge dt--${type}` : 'badge badge-secondary mr-1'}">${escapeHtml(t.toUpperCase())}</span>`; }
 function showErrorMessage(m) { $("#ajaxResult").append(`<div class="alert alert-danger alert-dismissible fade show">${m}<button type="button" class="close" data-dismiss="alert"><span>&times;</span></button></div>`); setTimeout(() => $(".alert-danger").alert('close'), 5000); }
 function clearTable() { $("#archiveTableBody").html(`<tr><td colspan="8" class="text-center text-muted">Wybierz typ urządzenia aby wyświetlić historię transferów</td></tr>`); $("#paginationTop, #paginationBottom").html(''); }
 

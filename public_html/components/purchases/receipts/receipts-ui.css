@@ -15,7 +15,7 @@
     --rx-ink: #1d2733;
     --rx-ink-2: #3c4a5a;
     --rx-muted: #6b7785;
-    --rx-faint: #9aa5b1;
+    --rx-faint: #626f7e; /* >= 4.5:1 na bieli, na --rx-canvas i na tintach (WCAG AA) */
     --rx-line: #e3e8ee;
     --rx-line-soft: #eef1f5;
     --rx-canvas: #f6f8fb;
