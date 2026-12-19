@@ -360,6 +360,15 @@ $(document).ready(function () {
             if ($tile.length) $tile.toggleClass('d-none', !isAdminScope);
         });
         $stats.find('.wh-mag-stats').toggleClass('d-none', !isAdminScope);
+        // „Łączna ilość" ma sens tylko w widoku wg magazynów — tam sumujemy
+        // ilości w wybranych magazynach; w widoku komponentów byłaby to suma
+        // różnych rzeczy.
+        const $qtyTile = stat_tile('total_qty');
+        if ($qtyTile.length) {
+            const show = isAdminScope && currentView === 'magazines';
+            $qtyTile.toggleClass('d-none', !show);
+            if (!show) stat_value_el('total_qty').text('–');
+        }
     }
 
     // =====================================================================
@@ -744,6 +753,11 @@ $(document).ready(function () {
             magazines: parseInt(summary.magazines, 10) || 0,
             magazines_active: parseInt(summary.magazines_active, 10) || 0
         };
+        if (isAdminScope && currentView === 'magazines') {
+            // Wartość z serwera (summary.quantity) — bez liczenia po stronie klienta.
+            const $qty = stat_value_el('total_qty');
+            if ($qty.length) $qty.text(fmt_qty(summary.quantity));
+        }
         Object.keys(values).forEach(function (key) {
             const $el = stat_value_el(key);
             if (!$el.length) return;
@@ -1277,6 +1291,7 @@ $(document).ready(function () {
         currentView = view;
         currentPage = 1;
         sync_view_segment();
+        sync_stat_visibility();
         load_table();
     });
 

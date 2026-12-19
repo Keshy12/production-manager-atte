@@ -128,7 +128,8 @@
 .wh-page .wh-stat { cursor: default; }
 .wh-page .wh-stat:hover { transform: none; box-shadow: none; border-color: var(--rx-line); }
 .wh-page .wh-stat--magazines,
-.wh-page .wh-stat--magazines_active { --rx-tone: #c5ccd6; }
+.wh-page .wh-stat--magazines_active,
+.wh-page .wh-stat--total_qty { --rx-tone: #c5ccd6; }
 
 /* Kafelki typów: kolor z tokenów .dt--* (header.css). Wybrany kafelek
    dostaje jasne tło i obramowanie w kolorze typu. */

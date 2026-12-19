@@ -374,11 +374,12 @@ try {
     $rowLimit = ($mode === 'count') ? 1 : $itemsPerPage;
     $rowOffset = ($mode === 'count') ? 0 : $offset;
 
-    // summary.quantity (pole API; strona go już nie pokazuje — suma sztuk
-    // różnych komponentów nic nie mówi) sumuje:
+    // summary.quantity (pole API) sumuje:
     //   • widok komponentów  — netto po aktywnych magazynach (qty_total),
     //   • widok magazynów    — netto WYBRANEGO magazynu (qty_sel), bo zakresem
     //     jest ten magazyn, a nie wszystkie magazyny.
+    // Kafelek „Łączna ilość" pokazuje tę wartość wyłącznie w widoku magazynów;
+    // w widoku komponentów suma różnych komponentów nic nie mówi.
     $summaryQtyCol = ($view === 'magazines') ? 'u.qty_sel' : 'u.qty_total';
 
     $buildRowsSql = static function (int $limit, int $rowsOffset) use ($unionSql, $selectedTypesSql, $summaryQtyCol, $orderBy): string {

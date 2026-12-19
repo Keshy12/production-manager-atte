@@ -149,6 +149,10 @@ $pageTitle = $isAdminScope ? 'Magazyn' : 'Mój magazyn';
                     <span class="rx-stat-value" data-stat-value>–</span>
                     <span class="rx-stat-label">Aktywne magazyny</span>
                 </div>
+                <div class="rx-stat wh-stat wh-stat--total_qty d-none" data-stat="total_qty">
+                    <span class="rx-stat-value" data-stat-value>–</span>
+                    <span class="rx-stat-label">Łączna ilość</span>
+                </div>
             </div>
         </div>
     </div>
