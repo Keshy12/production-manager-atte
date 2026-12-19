@@ -95,9 +95,9 @@ do zrobienia przed wypuszczeniem na produkcję).
      z katalogu głównego do `docs/TODO.md`.
 
 5. **`/commissions` — dwie rzeczy do potwierdzenia:**
-   - podsumowanie pokazuje „22 urządzenia", a w pickerze jest 20 pozycji —
-     najpewniej różnica między urządzeniami z anulowanymi zleceniami a
-     tymi z aktywnych; warto potwierdzić regułę;
+   - ~~podsumowanie pokazuje „22 urządzenia", a w pickerze jest 20 pozycji~~
+     — **potwierdzone (2026-12-19)**: różnica to urządzenia z anulowanymi
+     zleceniami. Reguła potwierdzona, kod bez zmian;
    - zakładka „Do wykonania" filtruje typ **po stronie klienta** (bez
      żądania do serwera), a „Historia" wysyła `device_types[]` do serwera.
      Warto ujednolicić albo opisać w kodzie.
