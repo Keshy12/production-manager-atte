@@ -74,10 +74,10 @@ do zrobienia przed wypuszczeniem na produkcję).
 
 ### Priorytet 2 — dopracowanie
 
-3. **Kafelek „Łączna ilość" na `/warehouse`** — usunięty (suma różnych
-   komponentów, np. rezystory plus obudowy, nie niesie informacji). Decyzja
-   ostateczna do potwierdzenia; wariant alternatywny: pokazywać tylko w
-   widoku „Wg magazynów".
+3. ~~**Kafelek „Łączna ilość" na `/warehouse`**~~ — **załatwione (2026-12-19)**,
+   commit `fda983b`: kafelek wrócił, ale wyłącznie w widoku „Wg magazynów"
+   (tam `summary.quantity` sumuje stan wybranego magazynu, więc liczba ma
+   sens). W widoku komponentów pozostaje ukryty.
 
 4. ~~**Pliki nieśledzone w repo**~~ — **załatwione (2026-12-01)**, commit
    na `feature/warehouse-redesign`:
