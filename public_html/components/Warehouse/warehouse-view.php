@@ -59,15 +59,6 @@ if (!$isAdminScope) {
     }
 }
 
-// Domyślnie zaznaczony: pierwszy aktywny magazyn typu 1.
-$defaultMagazineId = null;
-foreach ($magazines as $m) {
-    if ((int)$m['type_id'] === 1 && (int)$m['isActive'] === 1) {
-        $defaultMagazineId = (int)$m['sub_magazine_id'];
-        break;
-    }
-}
-
 $pageTitle = $isAdminScope ? 'Magazyn' : 'Mój magazyn';
 ?>
 
@@ -152,6 +143,7 @@ $pageTitle = $isAdminScope ? 'Magazyn' : 'Mój magazyn';
                 <div class="rx-stat wh-stat wh-stat--total_qty d-none" data-stat="total_qty">
                     <span class="rx-stat-value" data-stat-value>–</span>
                     <span class="rx-stat-label">Łączna ilość</span>
+                    <span class="wh-stat-ctx" data-stat-context></span>
                 </div>
             </div>
         </div>
@@ -192,8 +184,7 @@ $pageTitle = $isAdminScope ? 'Magazyn' : 'Mój magazyn';
                                 $label = (string)$m['sub_magazine_name'] . ($isInactive ? ' (wyłączony)' : '');
                                 ?>
                                 <option value="<?= (int)$m['sub_magazine_id'] ?>"
-                                        <?= $isInactive ? 'class="wh-mag--inactive"' : '' ?>
-                                        <?= ((int)$m['sub_magazine_id'] === $defaultMagazineId) ? 'selected' : '' ?>><?= htmlspecialchars($label, ENT_QUOTES) ?></option>
+                                        <?= $isInactive ? 'class="wh-mag--inactive"' : '' ?>><?= htmlspecialchars($label, ENT_QUOTES) ?></option>
                             <?php endforeach; ?>
                         </optgroup>
                     <?php endforeach; ?>
@@ -295,7 +286,6 @@ $pageTitle = $isAdminScope ? 'Magazyn' : 'Mój magazyn';
     window.WarehouseBootstrap = <?= json_encode([
         'isAdminScope'    => $isAdminScope,
         'ownMagazine'     => $ownMagazine,
-        'defaultMagazine' => $defaultMagazineId,
     ], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?>;
 </script>
 <script src="<?= htmlspecialchars(asset('public_html/components/Warehouse/warehouse-view.js'), ENT_QUOTES) ?>"></script>

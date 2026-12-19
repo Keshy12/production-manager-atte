@@ -368,7 +368,24 @@ $(document).ready(function () {
             const show = isAdminScope && currentView === 'magazines';
             $qtyTile.toggleClass('d-none', !show);
             if (!show) stat_value_el('total_qty').text('–');
+            const $ctx = $qtyTile.find('[data-stat-context]');
+            const name = selected_magazine_name();
+            $ctx.toggleClass('is-none', show && name === null)
+                .text(!show ? '' : (name !== null ? name : 'nie wybrano magazynu'));
         }
+    }
+
+    // Nazwa magazynu wybranego w pickerze (opcje budowane z odpowiedzi serwera
+    // w rebuild_magazine_options). null, gdy nic nie wybrano albo wybranego
+    // id nie ma już w opcjach — nigdy nie zgadujemy nazwy.
+    function selected_magazine_name() {
+        if (!has_magazine()) return null;
+        const $opt = $magazine.find('option').filter(function () {
+            return this.value === String(currentMagazine);
+        });
+        if (!$opt.length) return null;
+        const name = $opt.first().text().trim();
+        return name !== '' ? name : null;
     }
 
     // =====================================================================
@@ -392,10 +409,31 @@ $(document).ready(function () {
         if (selectedTypes.length) data.types = selectedTypes;
         if (selectedComponents.length) data.components = selectedComponents;
         // Magazyn jest wymagany dla widoku „Wg magazynów" w zakresie admina.
-        if (currentView === 'magazines' && currentMagazine !== null && currentMagazine !== '') {
+        if (currentView === 'magazines' && has_magazine()) {
             data.magazine_id = currentMagazine;
         }
         return data;
+    }
+
+    function needs_magazine_choice() {
+        return isAdminScope && currentView === 'magazines' && !has_magazine();
+    }
+
+    // Stan „wybierz magazyn": brak żądania, liczby i nagłówki bez nazwy.
+    function show_magazine_prompt() {
+        $listBody.empty();
+        $paginationTop.empty();
+        $paginationBottom.empty();
+        render_scope_chip({});
+        render_list_head();
+        stat_value_el('total_qty').text('–');
+        sync_stat_visibility();
+        show_status(empty_html('bi-building', '',
+            'Wybierz magazyn, aby zobaczyć stan',
+            'Widok „Wg magazynów” pokazuje ilości z jednego magazynu. Wybierz go z listy powyżej.',
+            '<button type="button" class="btn btn-sm btn-primary js-change-magazine">'
+          + '<i class="bi bi-building"></i> Wybierz magazyn</button>'));
+        $summary.text('Nie wybrano magazynu.');
     }
 
     function set_busy(on) {
@@ -412,6 +450,14 @@ $(document).ready(function () {
         if (tableXhr) {
             tableXhr.abort();
             tableXhr = null;
+        }
+
+        // „Wg magazynów" bez wybranego magazynu: pokazujemy podpowiedź i NIE
+        // wysyłamy żądania (endpoint odpowiada 400 bez magazine_id).
+        if (needs_magazine_choice()) {
+            set_busy(false);
+            show_magazine_prompt();
+            return;
         }
 
         set_busy(true);
@@ -524,13 +570,12 @@ $(document).ready(function () {
             list = [res.scope_magazine];
         }
 
-        const previous = currentMagazine;
         $magazine.empty();
 
         if (!list.length) {
             currentMagazine = null;
             $magazine.prop('disabled', true);
-            refresh_picker($magazine);
+            sync_magazine_picker('');
             return;
         }
 
@@ -559,17 +604,47 @@ $(document).ready(function () {
             $magazine.append($group);
         });
 
-        // Zachowujemy wybór, o ile magazyn nadal istnieje.
-        const ids = list.map(function (m) { return String(m.id); });
-        const keep = (previous !== null && previous !== undefined && previous !== ''
-            && ids.indexOf(String(previous)) !== -1)
-            ? previous
-            : list[0].id;
-        currentMagazine = keep;
+        // Magazyn zostaje tylko wtedy, gdy użytkownik wybrał go sam i nadal
+        // istnieje. Niczego nie dobieramy domyślnie — bez wyboru picker
+        // pokazuje podpowiedź (pusta wartość = opcja tytułowa pickera).
+        // Id 0 to prawidłowy magazyn, więc „brak wyboru" to wyłącznie null.
+        let value;
+        if (isAdminScope) {
+            const ids = list.map(function (m) { return String(m.id); });
+            if (has_magazine() && ids.indexOf(String(currentMagazine)) === -1) {
+                currentMagazine = null;
+            }
+            value = has_magazine() ? String(currentMagazine) : '';
+        } else {
+            // Zakres własny: jedyna opcja to magazyn użytkownika. Wybór
+            // administratora (currentMagazine) zostaje nietknięty.
+            value = String(list[0].id);
+        }
 
-        $magazine.val(String(keep));
         $magazine.prop('disabled', !isAdminScope);
-        refresh_picker($magazine);
+        sync_magazine_picker(value);
+    }
+
+    // Czy użytkownik wybrał magazyn. Nie używamy „falsy" — id 0 jest poprawne.
+    function has_magazine() {
+        return currentMagazine !== null && currentMagazine !== undefined && currentMagazine !== '';
+    }
+
+    // Przycisk pickera ma ZAWSZE pokazywać magazyn z currentMagazine.
+    // Przyczyna dawnego „starego" napisu: w bootstrap-select 1.13.14 metoda
+    // refresh() wywołuje render() PRZED buildData(). Opcje budujemy od nowa
+    // po każdym wczytaniu, więc render() czytał jeszcze stare dane
+    // (selectpicker.main.data[option.liIndex]) i nie znajdował tekstu opcji —
+    // przycisk zostawał ze starym napisem albo z podpowiedzią. Dlatego po
+    // refresh() ustawiamy wartość przez API pickera (render po buildData).
+    function sync_magazine_picker(value) {
+        $magazine.val(value);
+        if (!has_selectpicker() || !$magazine.data('selectpicker')) return;
+        try {
+            $magazine.selectpicker('refresh');
+            $magazine.selectpicker('val', value);
+            $magazine.selectpicker('render');
+        } catch (e) { /* picker nieaktywny — zostaje natywny select */ }
     }
 
     // Opcje multiselect: grupa na każdy wybrany typ (wszystkie, gdy nie
@@ -740,6 +815,11 @@ $(document).ready(function () {
 
     function render_scope_chip(res) {
         if (isAdminScope) {
+            if (currentView === 'magazines') {
+                const name = selected_magazine_name();
+                $scopeChip.text(name !== null ? 'Magazyn: ' + name : 'Nie wybrano magazynu');
+                return;
+            }
             const n = parseInt((res.summary || {}).magazines, 10) || 0;
             $scopeChip.text('Wszystkie magazyny (' + n + ')');
             return;
@@ -780,8 +860,12 @@ $(document).ready(function () {
                   + '<div class="wh-cell wh-cell--total">Suma</div>'
                   + '<div class="wh-cell wh-cell--actions">Akcje</div>';
         } else if (isAdminScope && currentView === 'magazines') {
+            const magName = selected_magazine_name();
+            const magSub = magName !== null
+                ? '<span class="wh-head-mag" title="' + esc(magName) + '">' + esc(magName) + '</span>'
+                : '<span class="wh-head-mag is-none">nie wybrano magazynu</span>';
             cells = '<div class="wh-cell wh-cell--name">Komponent</div>'
-                  + '<div class="wh-cell wh-cell--magqty">Ilość w magazynie</div>'
+                  + '<div class="wh-cell wh-cell--magqty">Ilość w magazynie' + magSub + '</div>'
                   + '<div class="wh-cell wh-cell--total">Suma</div>'
                   + '<div class="wh-cell wh-cell--actions">Akcje</div>';
         } else {
@@ -1324,7 +1408,10 @@ $(document).ready(function () {
     });
 
     $magazine.on('change', function () {
-        currentMagazine = $(this).val();
+        // Wybór użytkownika zostaje na całą sesję strony (przełączanie
+        // widoków go nie kasuje). Pusta wartość = opcja tytułowa = brak wyboru.
+        const picked = $(this).val();
+        currentMagazine = (picked === null || picked === undefined || picked === '') ? null : picked;
         currentPage = 1;
         load_table();
     });
@@ -1459,15 +1546,10 @@ $(document).ready(function () {
         sortKey = sort.sort;
         sortDir = sort.dir;
 
-        const mag = $magazine.val();
-        if (mag !== null && mag !== undefined && mag !== '') {
-            currentMagazine = mag;
-        } else {
-            // Select nie miał zaznaczonej opcji — bierzemy magazyn domyślny
-            // z bootstrapu serwera.
-            const def = bootstrap_data().defaultMagazine;
-            if (def !== null && def !== undefined && def !== '') currentMagazine = def;
-        }
+        // Magazyn NIE jest brany z selecta ani z domyślnego z serwera:
+        // dopóki użytkownik sam go nie wybierze, currentMagazine = null
+        // i widok „Wg magazynów" pokazuje podpowiedź zamiast danych.
+        currentMagazine = null;
 
         searchTerm = String($search.val() || '').trim();
     }

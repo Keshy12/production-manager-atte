@@ -127,6 +127,35 @@
 /* Liczniki magazynów to informacja, nie filtr: bez wskaźnika klikalności. */
 .wh-page .wh-stat { cursor: default; }
 .wh-page .wh-stat:hover { transform: none; box-shadow: none; border-color: var(--rx-line); }
+/* Nazwa wybranego magazynu pod etykietą kafelka „Łączna ilość". */
+.wh-page .wh-stat-ctx {
+    display: block;
+    max-width: 100%;
+    margin-top: .1rem;
+    font-size: .72rem;
+    font-weight: 600;
+    color: var(--rx-ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.wh-page .wh-stat-ctx:empty { display: none; }
+.wh-page .wh-stat-ctx.is-none { font-weight: 500; color: var(--rx-faint); }
+
+/* Nazwa magazynu w nagłówku kolumny: bez wersalików, w drugiej linii. */
+.wh-page .wh-head .wh-head-mag {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-transform: none;
+    letter-spacing: 0;
+    font-size: .74rem;
+    font-weight: 700;
+    color: var(--rx-ink);
+}
+.wh-page .wh-head .wh-head-mag.is-none { font-weight: 500; color: var(--rx-faint); }
+
 .wh-page .wh-stat--magazines,
 .wh-page .wh-stat--magazines_active,
 .wh-page .wh-stat--total_qty { --rx-tone: #c5ccd6; }
@@ -344,7 +373,7 @@
 .wh-page .wh-list--magazines.wh-list > .wh-row:not(.wh-row--detail) {
     grid-template-columns:
         minmax(14rem, 2.8fr)   /* Komponent             */
-        minmax(7rem, 1fr)      /* Ilość w magazynie     */
+        minmax(9rem, 1.3fr)    /* Ilość w magazynie     */
         minmax(7rem, 1fr)      /* Suma                  */
         6.5rem;                /* Akcje (Korekta)       */
 }
