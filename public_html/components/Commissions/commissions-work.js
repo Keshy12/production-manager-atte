@@ -7,13 +7,21 @@
  * leżą pod nagłówkami zleceniobiorców; w trybie normalnym — płaska lista,
  * bez nazwisk.
  *
- * Dane są wczytywane z serwera (get-commissions.php, do 500 zleceń).
- * Filtr TYPU urządzenia jest po stronie SERWERA: każda zmiana kafelków typów
- * to nowe zapytanie z `device_types[]`, a liczniki kafelków biorą się z
- * `type_counts` z odpowiedzi (wszystkie filtry poza device_types) — dokładnie
- * tak samo jak w zakładce „Historia".
- * Pozostałe filtry (wybór komponentów „typ:id", wersja, wyszukiwarka,
- * zleceniobiorca, priorytet) działają nadal w przeglądarce, bez zapytań.
+ * WSZYSTKIE filtry (poza wersją) są po stronie SERWERA: każda ich zmiana to
+ * nowe zapytanie do get-commissions.php z `device_types[]`, `devices[]`,
+ * `receivers[]`, `priorities[]` i `search_words[]`, a liczniki kafelków typów
+ * biorą się z `type_counts` z odpowiedzi (wszystkie filtry poza device_types)
+ * — dokładnie tak samo jak w zakładce „Historia".
+ *
+ * Listy opcji pickerów (urządzenia / odbiorcy / priorytety) NIE powstają z
+ * przefiltrowanych kart, tylko z `device_options` / `receiver_options` /
+ * `priority_options` z odpowiedzi — serwer liczy je ze wszystkimi filtrami
+ * poza własnym wymiarem. Inaczej wybór jednej pozycji wykasowałby z listy
+ * wszystkie pozostałe i operator nie mógłby poszerzyć wyboru.
+ *
+ * Wersja (wariant BOM) zostaje po stronie klienta: łączy laminat i wersję w
+ * jedną etykietę („Laminat FR4 · Wersja B"), a endpoint filtruje `version`
+ * i `laminate_id` osobno — nie ma tu czystego odpowiednika.
  *
  * Wspólne pomocnicze kafelków i wyboru komponentów
  * (commissionsBuildDeviceOptions, commissionsToggleType, …) są w
@@ -200,6 +208,17 @@
     }
 
     /**
+     * Surowe słowa wyszukiwarki (bez normalizacji) — te wysyłamy do serwera
+     * jako `search_words[]`. Serwer robi LIKE na nazwie / opisie urządzenia,
+     * wersji BOM i nazwie laminatu, więc normalizacja (obcinanie znaków
+     * diakrytycznych) tylko by przeszkadzała.
+     */
+    function searchWordsRaw(text) {
+        const t = String(text === null || text === undefined ? '' : text).trim();
+        return t === '' ? [] : t.split(/\s+/);
+    }
+
+    /**
      * Grupuje karty w wiersze urządzeń (urządzenie + BOM), w kolejności
      * pierwszego wystąpienia.
      */
@@ -293,7 +312,8 @@
         plural: plural, escapeHtml: escapeHtml, norm: norm, formatNumber: formatNumber,
         variantText: variantText, prepareCard: prepareCard, matchCard: matchCard,
         filterCards: filterCards, countTypes: countTypes, deviceKey: deviceKey,
-        searchWords: searchWords, groupDevices: groupDevices,
+        searchWords: searchWords, searchWordsRaw: searchWordsRaw,
+        groupDevices: groupDevices,
         groupAll: groupAll, buildSummary: buildSummary,
         commissionCountLabel: commissionCountLabel, deviceCountLabel: deviceCountLabel
     };
@@ -318,17 +338,25 @@
         loading: false,
         failed: false,
         seq: 0,
-        // Zmiana filtra typu w trakcie ładowania — dociągniemy listę po
+        // Zmiana filtra w trakcie ładowania — dociągniemy listę po
         // zakończeniu bieżącego zapytania (nic nie ginie).
         pending: false,
         // Tryb widoku: 'admin' (wiersze pod nagłówkami odbiorców) |
         // 'normal' (płaska lista, bez nazwisk odbiorców).
         mode: 'normal',
         hasNextPage: false,
+        // Liczba zleceń pasujących do WSZYSTKICH filtrów serwerowych (przed
+        // filtrem wersji, który jest po stronie klienta) — z `totalCount`.
+        totalCount: 0,
         // Typy wybrane na kafelkach ([] = wszystkie) — wysyłane do serwera.
         types: [],
         // type_counts z ostatniej odpowiedzi (liczniki kafelków typów).
         typeCounts: null,
+        // Listy opcji z ostatniej odpowiedzi (null = jeszcze nic nie wczytano).
+        // Liczy je SERWER ze wszystkimi filtrami poza własnym wymiarem.
+        deviceOptions: null,
+        receiverOptions: null,
+        priorityOptions: null,
         // Urządzenie, dla którego zbudowano wybór wersji („typ:id" albo '').
         variantDevice: '',
         openKeys: Object.create(null),
@@ -359,28 +387,40 @@
         return list.map(String).filter(function (v) { return /^(sku|tht|smd):\d+$/.test(v); });
     }
 
+    function readReceivers() {
+        const $sel = $('#workReceiver');
+        if (!$sel.length) return [];
+        const raw = $sel.val();
+        const list = Array.isArray(raw) ? raw : (raw ? [raw] : []);
+        return list.map(String).filter(function (v) { return /^\d+$/.test(v); });
+    }
+
+    function readPriorities() {
+        const raw = $('#workPriority').val();
+        const list = Array.isArray(raw) ? raw : (raw ? [raw] : []);
+        return list.map(String);
+    }
+
     function readVariant() {
         if ($('#workVersionCell').hasClass('d-none')) return '';
         return String($('#workVersion').val() || '');
     }
 
-    function readFilters() {
-        const rawSearch = String($('#workSearch').val() || '');
-        const recv = $('#workReceiver').length ? $('#workReceiver').val() : [];
-        const prio = $('#workPriority').val();
-        return {
-            words: searchWords(rawSearch),
-            types: state.types.slice(),
-            devices: readDevices(),
-            variant: readVariant(),
-            receivers: (state.mode === 'admin' && Array.isArray(recv)) ? recv.map(String) : [],
-            priorities: Array.isArray(prio) ? prio.map(String) : []
-        };
+    function readSearch() {
+        return String($('#workSearch').val() || '');
     }
 
-    function isFiltered(f) {
-        return f.words.length > 0 || f.types.length > 0 || f.devices.length > 0 || f.variant !== ''
-            || f.receivers.length > 0 || f.priorities.length > 0;
+    /**
+     * Czy operator ustawił jakikolwiek filtr? (od tego zależy widoczność
+     * przycisku „Wyczyść filtry" i treść podsumowania)
+     */
+    function isFiltered() {
+        return readSearch().trim() !== ''
+            || state.types.length > 0
+            || readDevices().length > 0
+            || readVariant() !== ''
+            || readReceivers().length > 0
+            || readPriorities().length > 0;
     }
 
     function refreshPicker($el) {
@@ -392,15 +432,24 @@
 
     /**
      * Wybór komponentów: tylko typy z kafelków i tylko urządzenia, które
-     * mają otwarte zlecenia (inaczej wybór dawałby pustą listę).
+     * mają otwarte zlecenia w BIEŻĄCYM kontekście filtrów.
+     *
+     * Listę dopuszczonych urządzeń (`allowed`) bierzemy z `device_options`
+     * z odpowiedzi serwera — liczonej ze wszystkimi filtrami POZA `devices[]`.
+     * Gdybyśmy brali ją z przefiltrowanych kart, wybór jednego urządzenia
+     * wykasowałby z listy wszystkie pozostałe i operator nie mógłby już
+     * poszerzyć wyboru.
      * Budowa opcji: commissionsBuildDeviceOptions (commissions-view-renderer.js).
      */
     function rebuildComponents() {
         const select = root.document.getElementById('workComponents');
         if (!select || typeof root.commissionsBuildDeviceOptions !== 'function') return;
 
-        const allowed = Object.create(null);
-        state.cards.forEach(function (card) { allowed[deviceKey(card)] = true; });
+        let allowed = null;
+        if (Array.isArray(state.deviceOptions)) {
+            allowed = Object.create(null);
+            state.deviceOptions.forEach(function (key) { allowed[String(key)] = true; });
+        }
 
         root.commissionsBuildDeviceOptions(select, state.types, readDevices(), allowed);
         refreshPicker($('#workComponents'));
@@ -411,10 +460,15 @@
      * Wersja (wariant BOM) — tylko przy JEDNYM wybranym urządzeniu i tylko,
      * gdy jego otwarte zlecenia mają co najmniej dwa warianty. Inaczej pole
      * jest ukryte (nigdy puste i zablokowane).
+     *
+     * Wersja jest jedynym filtrem po stronie klienta, więc karty w `state.cards`
+     * NIGDY nie są przefiltrowane wersją — lista wariantów zawsze obejmuje
+     * cały kontekst. Wybrany wariant zachowujemy, o ile nadal istnieje.
      */
     function rebuildVariantCell() {
         const devices = readDevices();
         const key = devices.length === 1 ? devices[0] : '';
+        const previous = String($('#workVersion').val() || '');
         if (key === state.variantDevice) return;
         state.variantDevice = key;
 
@@ -437,7 +491,7 @@
                 $sel.append($('<option>', { value: v, text: v }));
             });
         }
-        $sel.val('');
+        $sel.val(show && variants.indexOf(previous) !== -1 ? previous : '');
         $('#workVersionCell').toggleClass('d-none', !show);
         refreshPicker($sel);
     }
@@ -474,6 +528,11 @@
         $('#workList').removeClass('d-none');
     }
 
+    /**
+     * Lista odbiorców z `receiver_options` (serwer liczy ją ze wszystkimi
+     * filtrami poza `receivers[]`), a NIE z przefiltrowanych kart — inaczej
+     * wybór jednego odbiorcy wykasowałby pozostałych z listy.
+     */
     function populateReceivers() {
         const $sel = $('#workReceiver');
         if (!$sel.length) return;
@@ -490,14 +549,11 @@
         const seen = Object.create(null);
         const list = [];
 
-        state.cards.forEach(function (card) {
-            const ids = card._recv;
-            const names = String(card.receiversName || '').split(',').map(function (s) { return s.trim(); });
-            ids.forEach(function (id, i) {
-                if (seen[id]) return;
-                seen[id] = true;
-                list.push({ id: id, name: names[i] || names[0] || ('#' + id) });
-            });
+        (Array.isArray(state.receiverOptions) ? state.receiverOptions : []).forEach(function (r) {
+            const id = String(r.id);
+            if (seen[id]) return;
+            seen[id] = true;
+            list.push({ id: id, name: String(r.name || ('#' + id)) });
         });
 
         list.sort(function (a, b) { return a.name.localeCompare(b.name, 'pl'); });
@@ -506,6 +562,27 @@
             return '<option value="' + escapeHtml(r.id) + '">' + escapeHtml(r.name) + '</option>';
         }).join(''));
         $sel.val(selected.filter(function (id) { return seen[id]; }));
+        refreshPicker($sel);
+    }
+
+    /**
+     * Lista priorytetów z `priority_options` (serwer liczy ją ze wszystkimi
+     * filtrami poza `priorities[]`). Przed pierwszą odpowiedzią zostaje
+     * statyczna lista wyrenderowana przez PHP.
+     */
+    function populatePriorities() {
+        const $sel = $('#workPriority');
+        if (!$sel.length || !Array.isArray(state.priorityOptions)) return;
+
+        const selected = ($sel.val() || []).map(String);
+        const seen = Object.create(null);
+
+        $sel.html(state.priorityOptions.map(function (p) {
+            const key = String(p.key);
+            seen[key] = true;
+            return '<option value="' + escapeHtml(key) + '">' + escapeHtml(p.label) + '</option>';
+        }).join(''));
+        $sel.val(selected.filter(function (key) { return seen[key]; }));
         refreshPicker($sel);
     }
 
@@ -531,23 +608,26 @@
     function render() {
         if (!state.loaded) return;
 
-        const total = state.cards.length;
-        const filters = readFilters();
-        const filtered = isFiltered(filters);
+        // Wszystkie filtry poza wersją są po stronie serwera — `totalCount`
+        // to liczba zleceń pasujących do nich wszystkich.
+        const total = state.totalCount;
+        const variant = readVariant();
+        const filtered = isFiltered();
+        const searching = readSearch().trim() !== '';
 
         $('#workClear').toggleClass('d-none', !filtered);
         renderTypeCards();
-        $('#workComponentCell').toggleClass('is-active', filters.devices.length > 0);
-        $('#workVersionCell').toggleClass('is-active', filters.variant !== '');
-        $('#workReceiverCell').toggleClass('is-active', filters.receivers.length > 0);
-        $('#workPriorityCell').toggleClass('is-active', filters.priorities.length > 0);
+        $('#workComponentCell').toggleClass('is-active', readDevices().length > 0);
+        $('#workVersionCell').toggleClass('is-active', variant !== '');
+        $('#workReceiverCell').toggleClass('is-active', readReceivers().length > 0);
+        $('#workPriorityCell').toggleClass('is-active', readPriorities().length > 0);
 
         if (total === 0) {
             $('#workSummary').text('');
             $('#workExpandAll').addClass('d-none');
-            // Pusta lista po wyborze typu to „brak wyników dla filtra", a nie
-            // „brak otwartych zleceń" w ogóle.
-            if (state.types.length) {
+            // Pusta lista po ustawieniu filtrów to „brak wyników dla filtra",
+            // a nie „brak otwartych zleceń" w ogóle.
+            if (filtered) {
                 showStatus(emptyHtml('bi-search', '', 'Nic nie pasuje do wyszukiwania',
                     'Zmień kryteria albo wyczyść filtry.',
                     '<button type="button" class="btn btn-sm rx-btn-quiet js-work-clear">'
@@ -559,7 +639,10 @@
             return;
         }
 
-        const shownCards = filterCards(state.cards, filters);
+        // Jedyny filtr po stronie klienta: wersja (wariant BOM).
+        const shownCards = variant === ''
+            ? state.cards
+            : filterCards(state.cards, { variant: variant });
         const blocks = groupAll(shownCards, state.mode === 'admin');
 
         let deviceRows = 0;
@@ -582,7 +665,7 @@
             return;
         }
 
-        const autoExpand = filters.words.length > 0 || deviceRows <= 3;
+        const autoExpand = searching || deviceRows <= 3;
         const $list = $('#workList');
         $list.empty();
 
@@ -678,10 +761,10 @@
             type: 'POST',
             url: endpoint(),
             dataType: 'json',
-            // Filtr TYPU jest po stronie serwera (device_types[]; pusty wybór =
-            // wszystkie typy) — ten sam kontrakt co w zakładce „Historia".
-            // Wybór komponentów, wersja i wyszukiwarka zostają po stronie
-            // klienta, więc ich tu nie wysyłamy.
+            // Wszystkie filtry poza wersją są po stronie serwera — ten sam
+            // kontrakt co w zakładce „Historia". `filter_options=1` prosi o
+            // listy opcji pickerów (liczone bez własnego wymiaru), żeby wybór
+            // jednej pozycji nie wykasował pozostałych z listy.
             data: {
                 states: ['active', 'completed'],
                 states_set: 1,
@@ -690,11 +773,16 @@
                 page: 1,
                 group_together: 0,
                 device_types: state.types.slice(),
+                devices: readDevices(),
+                receivers: readReceivers(),
+                priorities: readPriorities(),
+                filter_options: 1,
                 laminate_id: 0,
                 version: '',
                 warehouse_from: 0,
                 warehouse_to: 0,
                 search: '',
+                search_words: searchWordsRaw(readSearch()),
                 date_from: '',
                 date_to: ''
             }
@@ -710,6 +798,11 @@
             state.mode = (res.scope && res.scope.mode === 'admin') ? 'admin' : 'normal';
             state.hasNextPage = !!res.hasNextPage;
             state.typeCounts = (res.type_counts && typeof res.type_counts === 'object') ? res.type_counts : null;
+            const tc = parseInt(res.totalCount, 10);
+            state.totalCount = isNaN(tc) ? state.cards.length : tc;
+            state.deviceOptions = Array.isArray(res.device_options) ? res.device_options : [];
+            state.receiverOptions = Array.isArray(res.receiver_options) ? res.receiver_options : [];
+            state.priorityOptions = Array.isArray(res.priority_options) ? res.priority_options : [];
             state.loaded = true;
             state.failed = false;
 
@@ -720,6 +813,7 @@
             $('#openCountBadge').text(String(res.counts ? open : state.cards.length));
 
             populateReceivers();
+            populatePriorities();
             // Dane się zmieniły — wybór wersji budujemy od nowa.
             state.variantDevice = null;
             rebuildComponents();
@@ -757,7 +851,6 @@
     function clearFilters() {
         clearTimeout(state.searchTimer);
         $('#workSearch').val('');
-        const hadTypes = state.types.length > 0;
         state.types = [];
         $('#workComponents').val([]);
         if ($('#workReceiver').length) {
@@ -767,33 +860,33 @@
         $('#workPriority').val([]);
         refreshPicker($('#workPriority'));
 
-        // Filtr typu jest po stronie serwera — lista musi się pobrać od nowa.
-        if (hadTypes) {
-            renderTypeCards();
-            load();
-            return;
-        }
+        // Wszystkie filtry są po stronie serwera — lista musi się pobrać
+        // od nowa. Wybór wersji też znika (nie ma już urządzenia).
+        state.variantDevice = null;
+        renderTypeCards();
         rebuildComponents();
-        render();
+        load();
     }
 
     function bind() {
         if (state.bound) return;
         state.bound = true;
 
+        // Wyszukiwarka jest po stronie serwera, ale z krótką zwłoką — bez
+        // zapytania na każde naciśnięcie klawisza.
         $('#workSearch').on('input', function () {
             clearTimeout(state.searchTimer);
-            state.searchTimer = setTimeout(render, 150);
+            state.searchTimer = setTimeout(load, 150);
         }).on('keydown', function (e) {
             if (e.key === 'Enter') {
                 e.preventDefault();
                 clearTimeout(state.searchTimer);
-                render();
+                load();
             } else if (e.key === 'Escape') {
                 e.preventDefault();
                 clearTimeout(state.searchTimer);
                 $(this).val('');
-                render();
+                load();
             }
         });
 
@@ -821,10 +914,12 @@
 
         $('#workComponents').on('change', function () {
             rebuildVariantCell();
-            render();
+            load();
         });
 
-        $('#workReceiver, #workPriority, #workVersion').on('change', render);
+        // Odbiorca i priorytet — po stronie serwera; wersja — po stronie klienta.
+        $('#workReceiver, #workPriority').on('change', load);
+        $('#workVersion').on('change', render);
 
         $('#workExpandAll').on('click', toggleAll);
         $('#workRefresh').on('click', load);

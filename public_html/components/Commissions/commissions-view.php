@@ -15,11 +15,13 @@
  *   3. linijka podsumowania, 4. lista.
  *
  *   „Do wykonania" (#openPane) — JS (commissions-work.js) pobiera z serwera
- *   otwarte zlecenia dla typów zaznaczonych na kafelkach (`device_types[]`,
- *   liczniki z `type_counts`); pozostałe filtry (komponenty, wersja,
- *   wyszukiwarka, odbiorca, priorytet) działają w przeglądarce. Lista =
- *   wiersze urządzeń (szablony w commissions-work-templates.php); admin widzi
- *   je pogrupowane wg odbiorcy, zwykły użytkownik — bez odbiorcy.
+ *   otwarte zlecenia dla WSZYSTKICH filtrów naraz (`device_types[]`,
+ *   `devices[]`, `receivers[]`, `priorities[]`, `search_words[]`; liczniki
+ *   kafelków z `type_counts`, a listy opcji pickerów z `device_options` /
+ *   `receiver_options` / `priority_options`). Po stronie przeglądarki
+ *   zostaje wyłącznie filtr wersji. Lista = wiersze urządzeń (szablony w
+ *   commissions-work-templates.php); admin widzi je pogrupowane wg odbiorcy,
+ *   zwykły użytkownik — bez odbiorcy.
  *
  *   „Historia" (#historyPane) — filtry po stronie serwera, kafelki statusu
  *   (Cała historia / Zwrócone / Anulowane) obok kafelków typów, podsumowanie
@@ -215,8 +217,8 @@ $renderTypeCards = static function (string $id) use ($deviceTypeLabels): void {
     <div class="tab-content">
 
         <!-- ===== Zakładka: Do wykonania ===== -->
-        <!-- Wszystkie otwarte zlecenia wczytane raz; filtry działają od razu
-             w przeglądarce (commissions-work.js). Bez paginacji i zakresu
+        <!-- Wszystkie filtry poza wersją są po stronie serwera — każda zmiana
+             to nowe zapytanie (commissions-work.js). Bez paginacji i zakresu
              dat. Wiersze urządzeń: commissions-work-templates.php. -->
         <div class="tab-pane fade show active" id="openPane" role="tabpanel" aria-labelledby="openTabLink">
 

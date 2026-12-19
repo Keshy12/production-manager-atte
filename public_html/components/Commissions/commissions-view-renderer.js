@@ -35,7 +35,9 @@
  *   devices[]       string[]  "typ:id" (wybór „Wszystkie komponenty"); brak = bez filtra
  *   laminate_id     int       0 = brak (tylko SMD, tylko przy JEDNYM urządzeniu)
  *   version         string    '' = brak, 'n/d' = wersja null (tylko przy JEDNYM urządzeniu)
- *   search          string
+ *   search          string    (jedna fraza LIKE — używa jej „Historia")
+ *   search_words    string[]  (każde słowo musi pasować — używa „Do wykonania")
+ *   filter_options  1         prośba o listy opcji filtrów w odpowiedzi
  *   date_from       YYYY-MM-DD ('' = brak)
  *   date_to         YYYY-MM-DD ('' = brak)
  *   group_together  1|0
@@ -47,6 +49,12 @@
  *   { commissions: [...], totalCount, hasNextPage, currentPage,
  *     counts: {active,completed,returned,cancelled},
  *     type_counts: {sku,tht,smd}   (wszystkie filtry poza device_types),
+ *     device_options: ["typ:id", …]         (tylko z filter_options=1;
+ *                                           wszystkie filtry poza devices[]),
+ *     receiver_options: [{id, name}, …]     (tylko z filter_options=1;
+ *                                           wszystkie filtry poza receivers[]),
+ *     priority_options: [{key, label}, …]   (tylko z filter_options=1;
+ *                                           wszystkie filtry poza priorities[]),
  *     scope: {isAdmin, restricted, mode: 'admin'|'normal'} }
  */
 

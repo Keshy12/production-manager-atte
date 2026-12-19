@@ -5,7 +5,8 @@
  *
  * Zakładki:
  *   • „Do wykonania" (open)    — cała logika w commissions-work.js
- *                                (CommissionsWork; filtry po stronie klienta)
+ *                                (CommissionsWork; filtry po stronie serwera,
+ *                                w przeglądarce tylko wersja)
  *   • „Historia"    (history)  — zlecenia zwrócone + anulowane; filtry
  *                                po stronie serwera, wszystko w #historyPane
  *

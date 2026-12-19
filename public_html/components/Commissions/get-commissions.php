@@ -42,6 +42,20 @@
  *     własne, niezależnie od trybu.
  *   - `counts` liczy zlecenia wg statusu z WSZYSTKIMI filtrami poza filtrem
  *     statusu (kafelki statusów).
+ *   - `type_counts` liczy zlecenia wg typu urządzenia z WSZYSTKIMI filtrami
+ *     poza `device_types` (kafelki typów) — tak samo jak `counts` dla statusu.
+ *   - `search_words[]` — wyszukiwarka słowna: KAŻDE słowo musi pasować (AND)
+ *     w nazwie / opisie urządzenia, wersji BOM albo nazwie laminatu; numer
+ *     zlecenia tylko jako całe słowo („292", „#292"). Niezależna od `search`
+ *     (jedna fraza LIKE), którego używa zakładka „Historia".
+ *   - `filter_options=1` — na żądanie do odpowiedzi dochodzą listy opcji
+ *     filtrów: `device_options` (tablica kluczy „typ:id"), `receiver_options`
+ *     ([{id, name}]) i `priority_options` ([{key, label}]). Każda z nich jest
+ *     liczona ze WSZYSTKIMI filtrami poza własnym wymiarem (ten sam wzorzec,
+ *     co `type_counts`), plus — wyłącznie w pełnym zakresie — aktualnie
+ *     wybrane wartości, dzięki temu wybór jednej pozycji nie usuwa pozostałych
+ *     z pickera. W zakresie własnym nic spoza zakresu nie jest doklejane.
+ *     Zakładka „Historia" tego nie wysyła i nie ponosi kosztu zapytań.
  *
  * Wszystkie wejście z $_POST są sanityzowane (intval / whitelist / quote())
  * — nigdy nie interpolujemy surowych wartości do SQL.
@@ -208,6 +222,33 @@ try {
     // LIKE-wildcards są wycinane, żeby użytkownik nie mógł "napisać" zapytania.
     $search = str_replace(['%', '_', '\\'], '', $search);
 
+    // --- wyszukiwarka słowna (search_words[]) -----------------------------
+    // Każde słowo musi pasować (AND) w nazwie / opisie urządzenia, wersji BOM
+    // albo nazwie laminatu; numer zlecenia pasuje tylko jako całe słowo
+    // („292" albo „#292"). Używa jej zakładka „Do wykonania" — `search`
+    // (jedna fraza LIKE) zostaje bez zmian dla zakładki „Historia".
+    $searchWords = [];
+    foreach ($asList($post['search_words'] ?? []) as $word) {
+        if (!is_scalar($word)) {
+            continue;
+        }
+        $word = str_replace(['%', '_', '\\'], '', trim((string)$word));
+        if ($word === '' || in_array($word, $searchWords, true)) {
+            continue;
+        }
+        $searchWords[] = $word;
+        if (count($searchWords) >= 8) {
+            break;
+        }
+    }
+
+    // --- listy opcji filtrów ----------------------------------------------
+    // `filter_options=1` => do odpowiedzi dochodzą `device_options`,
+    // `receiver_options` i `priority_options`. Zakładka „Historia" tego nie
+    // wysyła, więc nie płaci za dodatkowe zapytania.
+    $wantFilterOptions = is_scalar($post['filter_options'] ?? null)
+        && (string)$post['filter_options'] === '1';
+
     // --- daty --------------------------------------------------------------
     $dateFrom = trim((string)($post['date_from'] ?? ''));
     $dateTo   = trim((string)($post['date_to'] ?? ''));
@@ -240,95 +281,171 @@ try {
     }
 
     // ================================================================ warunki SQL
-    // $commonConds — wszystkie filtry POZA filtrem statusu (i poza is_cancelled,
-    // który zależy od tego czy `cancelled` jest wybranym statusem).
-    $commonConds = [];
+    // $buildConds($skip) — wszystkie filtry POZA filtrem statusu (i poza
+    // is_cancelled, który zależy od tego, czy `cancelled` jest wybranym
+    // statusem). $skip to lista wymiarów, które pomijamy — potrzebna do list
+    // opcji filtrów: każda z nich jest liczona ze WSZYSTKIMI filtrami poza
+    // własnym wymiarem (dokładnie tak, jak `type_counts` liczy bez
+    // `device_types`). Dzięki temu wybór jednej pozycji nie usuwa pozostałych
+    // z listy i operator może z powrotem poszerzyć wybór.
+    $buildConds = static function (array $skip = []) use (
+        $restricted,
+        $currentUserId,
+        $priorities,
+        $warehouseFrom,
+        $warehouseTo,
+        $receiverIds,
+        $devicesByType,
+        $deviceCount,
+        $singleDevice,
+        $laminateId,
+        $versionSet,
+        $versionValue,
+        $search,
+        $searchWords,
+        $validDeviceTypes,
+        $dateFrom,
+        $dateTo,
+        $MsaDB
+    ): array {
+        $conds = [];
 
-// --- owner scope -------------------------------------------------------
-// Zakres zależy od trybu widoku (patrz nagłówek pliku). Zwykły użytkownik
-// zawsze ma zakres własny; admin w trybie „normalny" też.
-if ($restricted) {
-    $uid = (int)$currentUserId;
-    $commonConds[] = "(cl.created_by = $uid"
-        . " OR EXISTS (SELECT 1 FROM commission__receivers cr_scope"
-        . " WHERE cr_scope.commission_id = cl.id AND cr_scope.user_id = $uid))";
-}
+        // --- owner scope -----------------------------------------------------
+        // Zakres zależy od trybu widoku (patrz nagłówek pliku). Zwykły
+        // użytkownik zawsze ma zakres własny; admin w trybie „normalny" też.
+        // Tego NIE da się pominąć przez $skip — to uprawnienia, nie filtr.
+        if ($restricted) {
+            $uid = (int)$currentUserId;
+            $conds[] = "(cl.created_by = $uid"
+                . " OR EXISTS (SELECT 1 FROM commission__receivers cr_scope"
+                . " WHERE cr_scope.commission_id = cl.id AND cr_scope.user_id = $uid))";
+        }
 
-    // --- priorytet ---------------------------------------------------------
-    if (!empty($priorities)) {
-        $quoted = array_map(fn($p) => $MsaDB->db->quote($p), $priorities);
-        $commonConds[] = "cl.priority IN (" . implode(', ', $quoted) . ")";
-    }
+        // --- priorytet ---------------------------------------------------------
+        if (!in_array('priorities', $skip, true) && !empty($priorities)) {
+            $quoted = array_map(fn($p) => $MsaDB->db->quote($p), $priorities);
+            $conds[] = "cl.priority IN (" . implode(', ', $quoted) . ")";
+        }
 
-    // --- magazyny ----------------------------------------------------------
-    if ($warehouseFrom > 0) {
-        $commonConds[] = "cl.warehouse_from_id = $warehouseFrom";
-    }
-    if ($warehouseTo > 0) {
-        $commonConds[] = "cl.warehouse_to_id = $warehouseTo";
-    }
+        // --- magazyny ----------------------------------------------------------
+        if ($warehouseFrom > 0) {
+            $conds[] = "cl.warehouse_from_id = $warehouseFrom";
+        }
+        if ($warehouseTo > 0) {
+            $conds[] = "cl.warehouse_to_id = $warehouseTo";
+        }
 
-    // --- odbiorcy (zawsze EXISTS, nigdy JOIN) -----------------------------
-    if (!empty($receiverIds)) {
-        $commonConds[] = "EXISTS (SELECT 1 FROM commission__receivers cr"
-            . " WHERE cr.commission_id = cl.id AND cr.user_id IN (" . implode(', ', $receiverIds) . "))";
-    }
+        // --- odbiorcy (zawsze EXISTS, nigdy JOIN) -----------------------------
+        if (!in_array('receivers', $skip, true) && !empty($receiverIds)) {
+            $conds[] = "EXISTS (SELECT 1 FROM commission__receivers cr"
+                . " WHERE cr.commission_id = cl.id AND cr.user_id IN (" . implode(', ', $receiverIds) . "))";
+        }
 
-    // --- urządzenie / BOM ----------------------------------------------------
-    // Filtr typu osobno — $typeCond NIE wchodzi do liczników type_counts.
+        // --- urządzenie / BOM ----------------------------------------------------
+        // devices[] — (typ, id urządzenia) przez BOM. version/laminate tylko
+        // gdy wybrano dokładnie jedno urządzenie.
+        if (!in_array('devices', $skip, true) && $deviceCount > 0) {
+            $devParts = [];
+            foreach ($devicesByType as $type => $idSet) {
+                $idList = implode(', ', array_map('intval', array_keys($idSet)));
+                $bomConds = ["b.{$type}_id IN ($idList)"];
+                if ($singleDevice !== null) {
+                    if ($type === 'smd' && $laminateId > 0) {
+                        $bomConds[] = "b.laminate_id = $laminateId";
+                    }
+                    if ($versionSet) {
+                        $bomConds[] = ($versionValue === null)
+                            ? "b.version <=> NULL"
+                            : "b.version <=> " . $MsaDB->db->quote($versionValue);
+                    }
+                }
+                $devParts[] = "(cl.device_type = " . $MsaDB->db->quote($type)
+                    . " AND cl.bom_id IN (SELECT b.id FROM `bom__$type` b WHERE "
+                    . implode(' AND ', $bomConds) . "))";
+            }
+            $conds[] = '(' . implode(' OR ', $devParts) . ')';
+        }
+
+        // --- wyszukiwarka --------------------------------------------------------
+        if ($search !== '') {
+            $like = $MsaDB->db->quote('%' . $search . '%');
+            $searchParts = [];
+            if (ctype_digit($search)) {
+                // Numer zlecenia (cl.id) — tylko gdy termin to same cyfry.
+                $searchParts[] = "cl.id = " . (int)$search;
+            }
+            foreach ($validDeviceTypes as $type) {
+                $searchParts[] = "EXISTS (SELECT 1 FROM bom__$type b"
+                    . " JOIN list__$type l ON l.id = b.{$type}_id"
+                    . " WHERE b.id = cl.bom_id"
+                    . " AND (l.name LIKE $like OR l.description LIKE $like))";
+            }
+            $conds[] = "(" . implode(' OR ', $searchParts) . ")";
+        }
+
+        // --- wyszukiwarka słowna (search_words[]) --------------------------------
+        if (!empty($searchWords)) {
+            foreach ($searchWords as $word) {
+                $like = $MsaDB->db->quote('%' . $word . '%');
+                $wordParts = [];
+                $idDigits = ltrim($word, '#');
+                if ($idDigits !== '' && ctype_digit($idDigits)) {
+                    // Numer zlecenia — tylko jako całe słowo („292", „#292").
+                    $wordParts[] = "cl.id = " . (int)$idDigits;
+                }
+                foreach ($validDeviceTypes as $type) {
+                    $nameParts = [
+                        "l.name LIKE $like",
+                        "l.description LIKE $like",
+                        "b.version LIKE $like"
+                    ];
+                    $laminateJoin = '';
+                    if ($type === 'smd') {
+                        // Laminat ma tylko BOM SMD (bom__smd.laminate_id).
+                        $nameParts[] = "lam.name LIKE $like";
+                        $laminateJoin = " LEFT JOIN `list__laminate` lam ON lam.id = b.laminate_id";
+                    }
+                    $wordParts[] = "EXISTS (SELECT 1 FROM `bom__$type` b"
+                        . " JOIN `list__$type` l ON l.id = b.{$type}_id"
+                        . $laminateJoin
+                        . " WHERE b.id = cl.bom_id"
+                        . " AND (" . implode(' OR ', $nameParts) . "))";
+                }
+                $conds[] = "(" . implode(' OR ', $wordParts) . ")";
+            }
+        }
+
+        // --- daty ----------------------------------------------------------------
+        if ($dateFrom !== '') {
+            $conds[] = "cl.created_at >= " . $MsaDB->db->quote($dateFrom . ' 00:00:00');
+        }
+        if ($dateTo !== '') {
+            $conds[] = "cl.created_at <= " . $MsaDB->db->quote($dateTo . ' 23:59:59');
+        }
+
+        return $conds;
+    };
+
+    // Domknięcie listy warunków o filtr statusu + is_cancelled — dokładnie to,
+    // co robi $listConds poniżej. Używają go listy opcji filtrów.
+    $withStateConds = static function (array $conds) use ($includeCancelledState, $states, $MsaDB): array {
+        if (!$includeCancelledState) {
+            $conds[] = "cl.is_cancelled = 0";
+        }
+        if (!empty($states)) {
+            $quotedStates = array_map(fn($s) => $MsaDB->db->quote($s), $states);
+            $conds[] = "cl.state IN (" . implode(', ', $quotedStates) . ")";
+        }
+        return $conds;
+    };
+
+    $commonConds = $buildConds();
+
+    // --- typ urządzenia (osobno — NIE wchodzi do liczników type_counts) -------
     $typeCond = '';
     if (!empty($deviceTypes)) {
         $typeCond = "cl.device_type IN ("
             . implode(', ', array_map(fn($t) => $MsaDB->db->quote($t), $deviceTypes)) . ")";
-    }
-
-    // devices[] — (typ, id urządzenia) przez BOM. version/laminate tylko
-    // gdy wybrano dokładnie jedno urządzenie.
-    if ($deviceCount > 0) {
-        $devParts = [];
-        foreach ($devicesByType as $type => $idSet) {
-            $idList = implode(', ', array_map('intval', array_keys($idSet)));
-            $bomConds = ["b.{$type}_id IN ($idList)"];
-            if ($singleDevice !== null) {
-                if ($type === 'smd' && $laminateId > 0) {
-                    $bomConds[] = "b.laminate_id = $laminateId";
-                }
-                if ($versionSet) {
-                    $bomConds[] = ($versionValue === null)
-                        ? "b.version <=> NULL"
-                        : "b.version <=> " . $MsaDB->db->quote($versionValue);
-                }
-            }
-            $devParts[] = "(cl.device_type = " . $MsaDB->db->quote($type)
-                . " AND cl.bom_id IN (SELECT b.id FROM `bom__$type` b WHERE "
-                . implode(' AND ', $bomConds) . "))";
-        }
-        $commonConds[] = '(' . implode(' OR ', $devParts) . ')';
-    }
-
-    // --- wyszukiwarka --------------------------------------------------------
-    if ($search !== '') {
-        $like = $MsaDB->db->quote('%' . $search . '%');
-        $searchParts = [];
-        if (ctype_digit($search)) {
-            // Numer zlecenia (cl.id) — tylko gdy termin to same cyfry.
-            $searchParts[] = "cl.id = " . (int)$search;
-        }
-        foreach ($validDeviceTypes as $type) {
-            $searchParts[] = "EXISTS (SELECT 1 FROM bom__$type b"
-                . " JOIN list__$type l ON l.id = b.{$type}_id"
-                . " WHERE b.id = cl.bom_id"
-                . " AND (l.name LIKE $like OR l.description LIKE $like))";
-        }
-        $commonConds[] = "(" . implode(' OR ', $searchParts) . ")";
-    }
-
-    // --- daty ----------------------------------------------------------------
-    if ($dateFrom !== '') {
-        $commonConds[] = "cl.created_at >= " . $MsaDB->db->quote($dateFrom . ' 00:00:00');
-    }
-    if ($dateTo !== '') {
-        $commonConds[] = "cl.created_at <= " . $MsaDB->db->quote($dateTo . ' 23:59:59');
     }
 
     // ================================================================ zapytania
@@ -789,6 +906,117 @@ if ($restricted) {
         ];
     }
 
+    // ================================================================ listy opcji filtrów
+    // Zwracane TYLKO na żądanie (`filter_options=1`) — zakładka „Historia" ich
+    // nie potrzebuje i nie ponosi kosztu dodatkowych zapytań.
+    //
+    // Każda lista jest liczona ze WSZYSTKIMI filtrami poza własnym wymiarem
+    // (ten sam wzorzec, co `type_counts` bez `device_types`). Dzięki temu
+    // wybór jednej pozycji nie usuwa pozostałych z pickera i operator może
+    // z powrotem poszerzyć wybór. Aktualnie wybrane wartości doklejamy tylko
+    // w pełnym zakresie (nawet gdyby wypadły z kontekstu), żeby wybór nigdy
+    // nie zniknął; w zakresie własnym nie doklejamy nic spoza zakresu.
+    if ($wantFilterOptions) {
+        $optionConds = static function (array $skip) use ($buildConds, $withStateConds, $typeCond): array {
+            $conds = $withStateConds($buildConds($skip));
+            if ($typeCond !== '') {
+                $conds[] = $typeCond;
+            }
+            return $conds;
+        };
+        $whereOf = static function (array $conds): string {
+            return empty($conds) ? '1=1' : implode(' AND ', $conds);
+        };
+
+        // --- urządzenia (devices[]) ------------------------------------------
+        $deviceOptionKeys = [];
+        $deviceOptionConds = $optionConds(['devices']);
+        foreach ($validDeviceTypes as $type) {
+            $optionRows = $MsaDB->query(
+                "SELECT DISTINCT b.{$type}_id AS device_id
+                   FROM `commission__list` cl
+                   JOIN `bom__$type` b ON b.id = cl.bom_id
+                  WHERE cl.device_type = " . $MsaDB->db->quote($type)
+                    . " AND " . $whereOf($deviceOptionConds),
+                \PDO::FETCH_ASSOC
+            );
+            foreach ($optionRows as $optionRow) {
+                $deviceId = (int)$optionRow['device_id'];
+                if ($deviceId > 0) {
+                    $deviceOptionKeys[$type . ':' . $deviceId] = true;
+                }
+            }
+        }
+        // Wybrane wartości doklejamy tylko w pełnym zakresie (admin). W zakresie
+        // własnym klient NIE może poszerzyć widoku jednym żądaniem — inaczej
+        // ręcznie podane `devices[]` / `receivers[]` zwróciłyby w liście opcji
+        // id urządzenia albo imię i nazwisko użytkownika spoza zakresu.
+        if (!$restricted) {
+            foreach ($devicesByType as $type => $idSet) {
+                foreach (array_keys($idSet) as $deviceId) {
+                    $deviceOptionKeys[$type . ':' . (int)$deviceId] = true;
+                }
+            }
+        }
+
+        // --- odbiorcy (receivers[]) ------------------------------------------
+        $receiverOptionIds = [];
+        $optionRows = $MsaDB->query(
+            "SELECT DISTINCT cr.user_id AS user_id
+               FROM `commission__list` cl
+               JOIN `commission__receivers` cr ON cr.commission_id = cl.id
+              WHERE " . $whereOf($optionConds(['receivers'])),
+            \PDO::FETCH_ASSOC
+        );
+        foreach ($optionRows as $optionRow) {
+            $receiverId = (int)$optionRow['user_id'];
+            if ($receiverId > 0) {
+                $receiverOptionIds[$receiverId] = true;
+            }
+        }
+        if (!$restricted) {
+            foreach ($receiverIds as $receiverId) {
+                $receiverOptionIds[$receiverId] = true;
+            }
+        }
+        $receiverOptions = [];
+        foreach (array_keys($receiverOptionIds) as $receiverId) {
+            $receiverName = trim((string)($users[$receiverId] ?? ''));
+            $receiverOptions[] = [
+                'id'   => (int)$receiverId,
+                'name' => $receiverName !== '' ? $receiverName : ('#' . $receiverId)
+            ];
+        }
+
+        // --- priorytety (priorities[]) ----------------------------------------
+        $priorityOptionKeys = [];
+        $optionRows = $MsaDB->query(
+            "SELECT DISTINCT cl.priority AS priority
+               FROM `commission__list` cl
+              WHERE " . $whereOf($optionConds(['priorities'])),
+            \PDO::FETCH_ASSOC
+        );
+        foreach ($optionRows as $optionRow) {
+            $priorityKey = (string)$optionRow['priority'];
+            if (isset($priorityLabels[$priorityKey])) {
+                $priorityOptionKeys[$priorityKey] = true;
+            }
+        }
+        foreach ($priorities as $priorityKey) {
+            $priorityOptionKeys[$priorityKey] = true;
+        }
+        $priorityOptions = [];
+        // Kolejność jak w widoku: Krytyczny, Pilny, Standardowy, Brak.
+        foreach (['critical', 'urgent', 'standard', 'none'] as $priorityKey) {
+            if (isset($priorityOptionKeys[$priorityKey])) {
+                $priorityOptions[] = [
+                    'key'   => $priorityKey,
+                    'label' => $priorityLabels[$priorityKey]
+                ];
+            }
+        }
+    }
+
     $payload = [
         'commissions' => $result,
         'totalCount'  => (int)$totalCount,
@@ -803,6 +1031,12 @@ if ($restricted) {
             'mode'       => $mode
         ]
     ];
+
+    if ($wantFilterOptions) {
+        $payload['device_options']   = array_keys($deviceOptionKeys);
+        $payload['receiver_options'] = $receiverOptions;
+        $payload['priority_options'] = $priorityOptions;
+    }
 
     echo json_encode($payload, JSON_UNESCAPED_UNICODE);
 } catch (\Throwable $e) {
