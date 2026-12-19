@@ -63,12 +63,14 @@ $(document).ready(function () {
     // Stan
     // =====================================================================
 
-    let currentView = 'components';   // 'components' | 'magazines'
+    // Pochodna wyboru magazynu (sync_view): 'components' | 'magazines'.
+    // Nie ustawiamy jej ręcznie — nie ma osobnego przełącznika widoku.
+    let currentView = 'components';
     // Wybrane typy (kafelki). Pusta lista = wszystkie typy.
     let selectedTypes = [];
     let currentPage = 1;
     let itemsPerPage = ITEMS_PER_PAGE_DEFAULT;
-    let currentMagazine = null;       // id wybranego magazynu (widok magazines)
+    let currentMagazine = null;       // id wybranego magazynu; null = wszystkie
     let selectedComponents = [];      // id z multiselect (pełny wybór)
     let searchTerm = '';
     let sortKey = 'name';             // 'name' | 'quantity'
@@ -81,6 +83,9 @@ $(document).ready(function () {
     let tableXhr = null;
     let requestSeq = 0;
     let searchTimer = null;
+
+    // Bezpiecznik: ponowne wczytanie po niezgodności trybu tylko raz z rzędu.
+    let viewReloadPending = false;
 
     // Czy lista już się kiedykolwiek wczytała (szkielet vs. przygaszona lista).
     let hasLoadedOnce = false;
@@ -271,30 +276,28 @@ $(document).ready(function () {
         return initial_mode() === 'admin';
     }
 
-    // Naniesienie zakresu na UI: w zakresie własnym chowamy przełącznik
-    // widoku i filtr magazynu — użytkownik operuje na JEDNYM magazynie.
+    // Naniesienie zakresu na UI: w zakresie własnym chowamy filtr magazynu —
+    // użytkownik operuje na JEDNYM magazynie.
     function apply_scope_ui(adminScope) {
         isAdminScope = !!adminScope;
-        $('#whViewSeg').toggleClass('d-none', !isAdminScope);
         $('#whMagazineCell').toggleClass('d-none', !isAdminScope);
-        // Widok „Wg magazynów" nie istnieje w zakresie własnym.
-        if (!isAdminScope) currentView = 'components';
-        sync_view_segment();
-        sync_list_modifier();
+        sync_view();
         sync_stat_visibility();
+    }
+
+    // Tryb listy wynika WYŁĄCZNIE z wyboru w pickerze magazynu:
+    //   brak wyboru            → 'components' (wszystkie magazyny),
+    //   wybrany magazyn (admin) → 'magazines' (ilości z tego magazynu).
+    // Zakres własny nigdy nie ma trybu 'magazines'.
+    function sync_view() {
+        currentView = (isAdminScope && has_magazine()) ? 'magazines' : 'components';
+        sync_list_modifier();
     }
 
     // Zmiana trybu (wspólny pasek) → UI dopasowujemy natychmiast, dane
     // przeładowujemy (zakres i tak liczy serwer).
     function apply_mode_to_ui(mode) {
         apply_scope_ui(mode === 'admin');
-    }
-
-    function sync_view_segment() {
-        $('#whViewSeg [data-view]').each(function () {
-            const on = ($(this).attr('data-view') === currentView);
-            $(this).toggleClass('is-active', on).attr('aria-pressed', on ? 'true' : 'false');
-        });
     }
 
     // Kafelki typów: zaznaczone = typ w filtrze. Pusty wybór to „bez
@@ -408,32 +411,11 @@ $(document).ready(function () {
         };
         if (selectedTypes.length) data.types = selectedTypes;
         if (selectedComponents.length) data.components = selectedComponents;
-        // Magazyn jest wymagany dla widoku „Wg magazynów" w zakresie admina.
+        // Magazyn idzie tylko w trybie „magazines" (wybrany w pickerze).
         if (currentView === 'magazines' && has_magazine()) {
             data.magazine_id = currentMagazine;
         }
         return data;
-    }
-
-    function needs_magazine_choice() {
-        return isAdminScope && currentView === 'magazines' && !has_magazine();
-    }
-
-    // Stan „wybierz magazyn": brak żądania, liczby i nagłówki bez nazwy.
-    function show_magazine_prompt() {
-        $listBody.empty();
-        $paginationTop.empty();
-        $paginationBottom.empty();
-        render_scope_chip({});
-        render_list_head();
-        stat_value_el('total_qty').text('–');
-        sync_stat_visibility();
-        show_status(empty_html('bi-building', '',
-            'Wybierz magazyn, aby zobaczyć stan',
-            'Widok „Wg magazynów” pokazuje ilości z jednego magazynu. Wybierz go z listy powyżej.',
-            '<button type="button" class="btn btn-sm btn-primary js-change-magazine">'
-          + '<i class="bi bi-building"></i> Wybierz magazyn</button>'));
-        $summary.text('Nie wybrano magazynu.');
     }
 
     function set_busy(on) {
@@ -452,13 +434,9 @@ $(document).ready(function () {
             tableXhr = null;
         }
 
-        // „Wg magazynów" bez wybranego magazynu: pokazujemy podpowiedź i NIE
-        // wysyłamy żądania (endpoint odpowiada 400 bez magazine_id).
-        if (needs_magazine_choice()) {
-            set_busy(false);
-            show_magazine_prompt();
-            return;
-        }
+        // Tryb zawsze z aktualnego wyboru magazynu — dzięki temu żądanie
+        // „magazines" nigdy nie wyjdzie bez magazine_id (endpoint zwraca 400).
+        sync_view();
 
         set_busy(true);
         // Szkielet tylko przy pierwszym wczytaniu — później lista zostaje
@@ -505,6 +483,7 @@ $(document).ready(function () {
     }
 
     function handle_failure(message, res) {
+        viewReloadPending = false;
         if (res && res.scope_magazine) scopeMagazine = res.scope_magazine;
 
         if (res && is_inactive_magazine(res, message)) {
@@ -539,7 +518,21 @@ $(document).ready(function () {
 
         // Opcje filtra magazynu przebudowujemy po KAŻDYM wczytaniu — tryb
         // widoku może się zmienić bez przeładowania strony (kontrakt §5.1a).
-        rebuild_magazine_options(res);
+        const selectionReset = rebuild_magazine_options(res);
+
+        // Tryb listy wynika z wyboru magazynu. Jeśli wybór lub zakres zmienił
+        // się w trakcie żądania (odpowiedź ma inny „view" niż teraz wynika
+        // z pickera) albo wybrany magazyn zniknął — wczytujemy jeszcze raz,
+        // żeby nie pokazać wierszy w złym układzie. Tylko raz z rzędu.
+        sync_view();
+        if ((selectionReset || (typeof res.view === 'string' && res.view !== currentView))
+            && !viewReloadPending) {
+            viewReloadPending = true;
+            currentPage = 1;
+            load_table();
+            return;
+        }
+        viewReloadPending = false;
 
         // Strona poza zakresem (np. po odświeżeniu ubyło pozycji).
         if (rows.length === 0 && totalRows > 0 && currentPage > 1) {
@@ -570,13 +563,25 @@ $(document).ready(function () {
             list = [res.scope_magazine];
         }
 
+        // Zwraca true, gdy wcześniej wybrany magazyn przestał istnieć i wybór
+        // wrócił do „wszystkie magazyny".
+        let reset = false;
+
         $magazine.empty();
 
+        // Pierwsza opcja („Wszystkie magazyny", wartość pusta) jest w zakresie
+        // admina ZAWSZE — empty() wyżej usuwa też tę z PHP, więc dodajemy ją
+        // po każdym wczytaniu. Pusta wartość = brak magazynu = wszystkie.
+        if (isAdminScope) {
+            $magazine.append($('<option></option>').attr('value', '').text('Wszystkie magazyny'));
+        }
+
         if (!list.length) {
+            if (has_magazine()) reset = true;
             currentMagazine = null;
             $magazine.prop('disabled', true);
             sync_magazine_picker('');
-            return;
+            return reset;
         }
 
         // Grupujemy wg typu magazynu (tak jak renderuje warstwa PHP).
@@ -606,13 +611,14 @@ $(document).ready(function () {
 
         // Magazyn zostaje tylko wtedy, gdy użytkownik wybrał go sam i nadal
         // istnieje. Niczego nie dobieramy domyślnie — bez wyboru picker
-        // pokazuje podpowiedź (pusta wartość = opcja tytułowa pickera).
+        // pokazuje „Wszystkie magazyny" (opcja o pustej wartości).
         // Id 0 to prawidłowy magazyn, więc „brak wyboru" to wyłącznie null.
         let value;
         if (isAdminScope) {
             const ids = list.map(function (m) { return String(m.id); });
             if (has_magazine() && ids.indexOf(String(currentMagazine)) === -1) {
                 currentMagazine = null;
+                reset = true;
             }
             value = has_magazine() ? String(currentMagazine) : '';
         } else {
@@ -623,6 +629,7 @@ $(document).ready(function () {
 
         $magazine.prop('disabled', !isAdminScope);
         sync_magazine_picker(value);
+        return reset;
     }
 
     // Czy użytkownik wybrał magazyn. Nie używamy „falsy" — id 0 jest poprawne.
@@ -1316,12 +1323,6 @@ $(document).ready(function () {
     // Podsumowanie listy
     // =====================================================================
 
-    function magazine_label(id) {
-        const $opt = $magazine.find('option[value="' + String(id) + '"]');
-        if ($opt.length) return $opt.first().text().trim();
-        return '#' + id;
-    }
-
     function render_summary() {
         const parts = [];
         parts.push('<strong>' + totalRows + '</strong> '
@@ -1330,8 +1331,9 @@ $(document).ready(function () {
         if (selectedComponents.length) {
             parts.push('wybranych komponentów: <strong>' + selectedComponents.length + '</strong>');
         }
-        if (isAdminScope && currentView === 'magazines' && currentMagazine !== null) {
-            parts.push('magazyn: ' + esc(magazine_label(currentMagazine)));
+        const magName = selected_magazine_name();
+        if (isAdminScope && currentView === 'magazines' && magName !== null) {
+            parts.push('magazyn: ' + esc(magName));
         }
         $summary.html(parts.join(' · '));
     }
@@ -1368,17 +1370,6 @@ $(document).ready(function () {
         load_table();
     });
 
-    // Widok: wg komponentów / wg magazynów.
-    $('#whViewSeg').on('click', '[data-view]', function () {
-        const view = $(this).attr('data-view');
-        if (!view || view === currentView) return;
-        currentView = view;
-        currentPage = 1;
-        sync_view_segment();
-        sync_stat_visibility();
-        load_table();
-    });
-
     // Wyszukiwarka — zwłoka, żeby nie odpytywać serwera po każdym znaku.
     $search.on('input', function () {
         clearTimeout(searchTimer);
@@ -1408,10 +1399,13 @@ $(document).ready(function () {
     });
 
     $magazine.on('change', function () {
-        // Wybór użytkownika zostaje na całą sesję strony (przełączanie
-        // widoków go nie kasuje). Pusta wartość = opcja tytułowa = brak wyboru.
+        // Picker jest jedynym przełącznikiem trybu: wybrany magazyn → lista
+        // ilości z tego magazynu, „Wszystkie magazyny" (pusta wartość) →
+        // wszystkie magazyny. Zmiana zawsze wraca na stronę 1.
         const picked = $(this).val();
         currentMagazine = (picked === null || picked === undefined || picked === '') ? null : picked;
+        sync_view();
+        sync_stat_visibility();
         currentPage = 1;
         load_table();
     });
@@ -1536,9 +1530,6 @@ $(document).ready(function () {
     // Stan początkowy bierzemy z DOM (warstwa PHP renderuje pierwsze
     // wartości filtrów).
     function init_from_dom() {
-        const $view = $('#whViewSeg [data-view].is-active');
-        if ($view.length) currentView = $view.attr('data-view');
-
         const perPage = parseInt($itemsPerPageSel.val(), 10);
         if (perPage > 0) itemsPerPage = perPage;
 
@@ -1548,7 +1539,7 @@ $(document).ready(function () {
 
         // Magazyn NIE jest brany z selecta ani z domyślnego z serwera:
         // dopóki użytkownik sam go nie wybierze, currentMagazine = null
-        // i widok „Wg magazynów" pokazuje podpowiedź zamiast danych.
+        // i lista pokazuje wszystkie magazyny.
         currentMagazine = null;
 
         searchTerm = String($search.val() || '').trim();
@@ -1556,7 +1547,6 @@ $(document).ready(function () {
 
     init_from_dom();
     sync_type_cards();
-    sync_view_segment();
     ensure_picker($components);
     ensure_picker($magazine);
     rebuild_component_options();

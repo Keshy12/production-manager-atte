@@ -151,22 +151,23 @@ $pageTitle = $isAdminScope ? 'Magazyn' : 'Mój magazyn';
 
     <!-- ===== Pasek narzędzi ===== -->
     <div class="rx-toolbar wh-toolbar" role="search">
-        <div class="rx-seg wh-seg" id="whViewSeg" role="group" aria-label="Widok">
-            <button type="button" class="is-active" data-view="components" aria-pressed="true">Wg komponentów</button>
-            <button type="button" data-view="magazines" aria-pressed="false">Wg magazynów</button>
-        </div>
-
-        <!-- AGENTS.md: data-width="100%" + data-container + min-width: 0 na komórce. -->
+        <!-- Jedyny wybór zakresu listy: pusty = wszystkie magazyny,
+             wybrany magazyn = lista ilości z tego magazynu.
+             AGENTS.md: data-width="100%" + data-container + min-width: 0 na komórce.
+             Zamiast data-title (wstawia ukrytą opcję tytułową przed naszą
+             opcją pustą) podpis zastępczy daje data-none-selected-text. -->
         <div class="rx-tool" id="whMagazineCell">
             <select id="whMagazine"
                     class="selectpicker"
                     data-live-search="true"
                     data-style="rx-picker-btn"
-                    data-title="Wybierz magazyn"
+                    data-none-selected-text="Wszystkie magazyny"
                     aria-label="Magazyn"
                     data-width="100%"
                     data-container="#whMagazineCell">
                 <?php if ($isAdminScope): ?>
+                    <option value="" selected>Wszystkie magazyny</option>
+
                     <?php foreach ($magazineTypes as $type): ?>
                         <?php
                         $typeMagazines = array_values(array_filter(
