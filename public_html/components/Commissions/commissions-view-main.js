@@ -35,7 +35,7 @@ let commissionsActivePane = 'open';
 // Historia: typy wybrane na kafelkach ([] = wszystkie).
 let commissionsHistoryTypes = [];
 
-// Historia: statusy wybrane na kafelkach ([] = cała historia).
+// Historia: statusy wybrane na kafelkach ([] = brak filtra statusu).
 let commissionsHistoryStatus = [];
 
 // Historia: klucz „typ:id" urządzenia, dla którego zbudowano laminat/wersję.
@@ -217,7 +217,12 @@ function loadHistoryBadge() {
 
 /**
  * Liczniki po odpowiedzi serwera: kafelki typów (type_counts) i kafelek
- * „Cała historia" (suma zwróconych i anulowanych).
+ * „Cała historia".
+ *
+ * Kafelek „Cała historia" = brak filtra statusu, więc pokazuje sumę WSZYSTKICH
+ * statusów (`counts` liczone są bez filtra statusu, więc komplet jest zawsze
+ * w odpowiedzi). Kafelki „Zwrócone" / „Anulowane" dostają swoje liczniki
+ * z renderera (updateTileCounts).
  */
 function renderHistoryCounts(data) {
     if (data && data.typeCounts) {
@@ -225,7 +230,9 @@ function renderHistoryCounts(data) {
     }
 
     const counts = (data && data.counts) || {};
-    const all = (parseInt(counts.returned, 10) || 0) + (parseInt(counts.cancelled, 10) || 0);
+    const all = COMMISSIONS_STATES.reduce(function (sum, state) {
+        return sum + (parseInt(counts[state], 10) || 0);
+    }, 0);
     const $all = $('#histStats [data-stat="all"]');
     $all.find('[data-stat-value]').text(String(all));
     $all.toggleClass('is-zero', all === 0);
@@ -366,16 +373,20 @@ function setPaneStates(key, states) {
 }
 
 /**
- * Wybór statusów z kafelków → zestaw wysyłany do serwera
- * (pusty wybór = cała historia: zwrócone + anulowane).
+ * Wybór statusów z kafelków → zestaw wysyłany do serwera.
+ *
+ * Pusty wybór (żaden kafelek statusu nie zaznaczony, kafelek „Cała historia")
+ * = BRAK filtra statusu: wysyłamy pustą listę razem z `states_set=1`, a serwer
+ * pokazuje wtedy WSZYSTKIE statusy (także aktywne i ukończone).
+ * Zaznaczone kafelki = dokładnie ta lista (zaznaczenie obu NIE jest
+ * równoznaczne z brakiem filtra).
  */
 function applyHistoryStatus(selection) {
     const allowed = COMMISSIONS_PANE_DEFAULT_STATES.history;
     const list = allowed.filter(function (s) { return selection.indexOf(s) !== -1; });
 
-    // Oba statusy zaznaczone = cała historia.
-    commissionsHistoryStatus = (list.length === allowed.length) ? [] : list;
-    setPaneStates('history', commissionsHistoryStatus.length ? commissionsHistoryStatus : allowed);
+    commissionsHistoryStatus = list;
+    setPaneStates('history', list);
 }
 
 // =====================================================================
@@ -564,8 +575,8 @@ function applySingleDeviceCells() {
 // =====================================================================
 
 /**
- * Domyślny stan filtrów historii: puste filtry, cała historia,
- * zakres ostatnich 90 dni.
+ * Domyślny stan filtrów historii: puste filtry, brak filtra statusu
+ * (wszystkie statusy), zakres ostatnich 90 dni.
  */
 function applyDefaultFilters() {
     commissionsPaneStates.open = COMMISSIONS_PANE_DEFAULT_STATES.open.slice();
@@ -646,8 +657,9 @@ function syncFilterUi() {
 }
 
 /**
- * Kafelki statusu: „Cała historia" włączona ⇔ nie wybrano żadnego statusu;
- * pozostałe ⇔ ich status jest w wyborze.
+ * Kafelki statusu: „Cała historia" włączona ⇔ nie wybrano żadnego statusu
+ * (= brak filtra statusu, widać wszystkie statusy); pozostałe ⇔ ich status
+ * jest w wyborze.
  */
 function syncHistoryTiles() {
     $('#histStats [data-stat]').each(function () {
@@ -660,8 +672,8 @@ function syncHistoryTiles() {
 }
 
 /**
- * Klik w kafelek statusu. „Cała historia" czyści wybór; zaznaczenie obu
- * statusów to też cała historia.
+ * Klik w kafelek statusu. „Cała historia" czyści wybór (brak filtra statusu);
+ * zaznaczenie obu statusów to jawna lista zwróconych i anulowanych.
  */
 function toggleHistoryStatus(stat) {
     if (stat === 'all') {

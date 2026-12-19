@@ -14,10 +14,12 @@
  *      wersja / laminat tylko przy jednym wybranym urządzeniu,
  *   3. linijka podsumowania, 4. lista.
  *
- *   „Do wykonania" (#openPane) — JS (commissions-work.js) wczytuje wszystkie
- *   otwarte zlecenia raz i filtruje je w przeglądarce. Lista = wiersze
- *   urządzeń (szablony w commissions-work-templates.php); admin widzi je
- *   pogrupowane wg odbiorcy, zwykły użytkownik — bez odbiorcy.
+ *   „Do wykonania" (#openPane) — JS (commissions-work.js) pobiera z serwera
+ *   otwarte zlecenia dla typów zaznaczonych na kafelkach (`device_types[]`,
+ *   liczniki z `type_counts`); pozostałe filtry (komponenty, wersja,
+ *   wyszukiwarka, odbiorca, priorytet) działają w przeglądarce. Lista =
+ *   wiersze urządzeń (szablony w commissions-work-templates.php); admin widzi
+ *   je pogrupowane wg odbiorcy, zwykły użytkownik — bez odbiorcy.
  *
  *   „Historia" (#historyPane) — filtry po stronie serwera, kafelki statusu
  *   (Cała historia / Zwrócone / Anulowane) obok kafelków typów, podsumowanie
@@ -299,7 +301,8 @@ $renderTypeCards = static function (string $id) use ($deviceTypeLabels): void {
 
             <!-- Kafelki: typ urządzenia | status. Typy: kilka naraz, pusty wybór
                  = bez filtra, „Wyczyść filtr" w nagłówku grupy. Statusy: kilka
-                 naraz, kafelek „Cała historia" przywraca domyślny zakres. -->
+                 naraz, pusty wybór = bez filtra statusu (wszystkie statusy),
+                 kafelek „Cała historia" czyści wybór. -->
             <div class="rx-stat-groups cx-stat-groups" id="histHeader">
                 <div class="rx-stat-group cx-stat-group--types">
                     <?php $renderTypeCards('histTypeCards'); ?>
@@ -312,7 +315,7 @@ $renderTypeCards = static function (string $id) use ($deviceTypeLabels): void {
                     </div>
                     <div class="rx-stats cx-filter-cards cx-status-cards" id="histStats" role="group" aria-label="Historia zleceń według statusu">
                         <button type="button" class="rx-stat cx-filter-card cx-status-card cx-status-card--all is-active" data-stat="all" aria-pressed="true"
-                                title="Zwrócone i anulowane">
+                                title="Wszystkie statusy">
                             <span class="rx-stat-value" data-stat-value>–</span>
                             <span class="rx-stat-label">Cała historia</span>
                         </button>

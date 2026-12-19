@@ -7,11 +7,13 @@
  * leżą pod nagłówkami zleceniobiorców; w trybie normalnym — płaska lista,
  * bez nazwisk.
  *
- * Dane są wczytywane RAZ (get-commissions.php, do 500 zleceń); filtry
- * (kafelki typów, wybór komponentów „typ:id", wersja, wyszukiwarka,
- * zleceniobiorca, priorytet) działają po stronie klienta, bez zapytań.
- * Liczniki kafelków typów liczy klient — ta sama zasada co type_counts
- * z serwera (wszystkie filtry poza typem).
+ * Dane są wczytywane z serwera (get-commissions.php, do 500 zleceń).
+ * Filtr TYPU urządzenia jest po stronie SERWERA: każda zmiana kafelków typów
+ * to nowe zapytanie z `device_types[]`, a liczniki kafelków biorą się z
+ * `type_counts` z odpowiedzi (wszystkie filtry poza device_types) — dokładnie
+ * tak samo jak w zakładce „Historia".
+ * Pozostałe filtry (wybór komponentów „typ:id", wersja, wyszukiwarka,
+ * zleceniobiorca, priorytet) działają nadal w przeglądarce, bez zapytań.
  *
  * Wspólne pomocnicze kafelków i wyboru komponentów
  * (commissionsBuildDeviceOptions, commissionsToggleType, …) są w
@@ -177,8 +179,9 @@
     }
 
     /**
-     * Liczniki kafelków typów: zlecenia pasujące do WSZYSTKICH filtrów poza
-     * typem (tak samo jak type_counts z serwera w historii).
+     * Liczniki kafelków typów liczone po stronie klienta (zlecenia pasujące do
+     * WSZYSTKICH filtrów poza typem). Zostaje jako pomocnicza dla testów —
+     * lista i liczniki kafelków pochodzą teraz z serwera (`type_counts`).
      */
     function countTypes(cards, filters) {
         const loose = Object.assign({}, filters, { types: [] });
@@ -315,12 +318,17 @@
         loading: false,
         failed: false,
         seq: 0,
+        // Zmiana filtra typu w trakcie ładowania — dociągniemy listę po
+        // zakończeniu bieżącego zapytania (nic nie ginie).
+        pending: false,
         // Tryb widoku: 'admin' (wiersze pod nagłówkami odbiorców) |
         // 'normal' (płaska lista, bez nazwisk odbiorców).
         mode: 'normal',
         hasNextPage: false,
-        // Typy wybrane na kafelkach ([] = wszystkie).
+        // Typy wybrane na kafelkach ([] = wszystkie) — wysyłane do serwera.
         types: [],
+        // type_counts z ostatniej odpowiedzi (liczniki kafelków typów).
+        typeCounts: null,
         // Urządzenie, dla którego zbudowano wybór wersji („typ:id" albo '').
         variantDevice: '',
         openKeys: Object.create(null),
@@ -434,13 +442,15 @@
         refreshPicker($sel);
     }
 
-    function renderTypeCards(filters) {
+    function renderTypeCards() {
         const $cards = $('#workTypeCards');
         if (typeof root.commissionsSyncTypeCards === 'function') {
             root.commissionsSyncTypeCards($cards, state.types);
         }
         if (typeof root.commissionsRenderTypeCounts === 'function') {
-            root.commissionsRenderTypeCounts($cards, state.loaded ? countTypes(state.cards, filters) : null);
+            // Liczniki liczy SERWER (type_counts = wszystkie filtry poza
+            // device_types), tak samo jak w zakładce „Historia".
+            root.commissionsRenderTypeCounts($cards, state.loaded ? state.typeCounts : null);
         }
     }
 
@@ -526,7 +536,7 @@
         const filtered = isFiltered(filters);
 
         $('#workClear').toggleClass('d-none', !filtered);
-        renderTypeCards(filters);
+        renderTypeCards();
         $('#workComponentCell').toggleClass('is-active', filters.devices.length > 0);
         $('#workVersionCell').toggleClass('is-active', filters.variant !== '');
         $('#workReceiverCell').toggleClass('is-active', filters.receivers.length > 0);
@@ -535,6 +545,15 @@
         if (total === 0) {
             $('#workSummary').text('');
             $('#workExpandAll').addClass('d-none');
+            // Pusta lista po wyborze typu to „brak wyników dla filtra", a nie
+            // „brak otwartych zleceń" w ogóle.
+            if (state.types.length) {
+                showStatus(emptyHtml('bi-search', '', 'Nic nie pasuje do wyszukiwania',
+                    'Zmień kryteria albo wyczyść filtry.',
+                    '<button type="button" class="btn btn-sm rx-btn-quiet js-work-clear">'
+                    + '<i class="bi bi-x-circle"></i> Wyczyść filtry</button>'));
+                return;
+            }
             showStatus(emptyHtml('bi-inbox', '', 'Brak otwartych zleceń',
                 'Gdy ktoś zleci Ci produkcję, pojawi się tutaj.', ''));
             return;
@@ -639,7 +658,12 @@
     }
 
     function load() {
-        if (state.loading) return;
+        // Zmiana filtra typu w trakcie ładowania nie ginie — po zakończeniu
+        // bieżącego zapytania lista wczyta się jeszcze raz.
+        if (state.loading) {
+            state.pending = true;
+            return;
+        }
         state.loading = true;
         const seq = ++state.seq;
 
@@ -654,9 +678,10 @@
             type: 'POST',
             url: endpoint(),
             dataType: 'json',
-            // Bez device_types[] / devices[] (puste = wszystko): ta zakładka
-            // wczytuje wszystkie otwarte zlecenia raz, a typ i urządzenie
-            // filtruje w przeglądarce.
+            // Filtr TYPU jest po stronie serwera (device_types[]; pusty wybór =
+            // wszystkie typy) — ten sam kontrakt co w zakładce „Historia".
+            // Wybór komponentów, wersja i wyszukiwarka zostają po stronie
+            // klienta, więc ich tu nie wysyłamy.
             data: {
                 states: ['active', 'completed'],
                 states_set: 1,
@@ -664,6 +689,7 @@
                 items_per_page: LIMIT,
                 page: 1,
                 group_together: 0,
+                device_types: state.types.slice(),
                 laminate_id: 0,
                 version: '',
                 warehouse_from: 0,
@@ -683,10 +709,16 @@
             state.cards = res.commissions.map(prepareCard);
             state.mode = (res.scope && res.scope.mode === 'admin') ? 'admin' : 'normal';
             state.hasNextPage = !!res.hasNextPage;
+            state.typeCounts = (res.type_counts && typeof res.type_counts === 'object') ? res.type_counts : null;
             state.loaded = true;
             state.failed = false;
 
-            $('#openCountBadge').text(state.cards.length);
+            // Odznaczka zakładki z `counts` (liczone bez filtra statusu, ale
+            // Z filtrem typu) — spójnie z rendererem historii.
+            const counts = res.counts || {};
+            const open = (parseInt(counts.active, 10) || 0) + (parseInt(counts.completed, 10) || 0);
+            $('#openCountBadge').text(String(res.counts ? open : state.cards.length));
+
             populateReceivers();
             // Dane się zmieniły — wybór wersji budujemy od nowa.
             state.variantDevice = null;
@@ -702,6 +734,10 @@
             state.loading = false;
             $('#workPanel').removeClass('is-loading');
             $('#workRefresh').prop('disabled', false);
+            if (state.pending) {
+                state.pending = false;
+                load();
+            }
         });
     }
 
@@ -721,15 +757,23 @@
     function clearFilters() {
         clearTimeout(state.searchTimer);
         $('#workSearch').val('');
+        const hadTypes = state.types.length > 0;
         state.types = [];
         $('#workComponents').val([]);
-        rebuildComponents();
         if ($('#workReceiver').length) {
             $('#workReceiver').val([]);
             refreshPicker($('#workReceiver'));
         }
         $('#workPriority').val([]);
         refreshPicker($('#workPriority'));
+
+        // Filtr typu jest po stronie serwera — lista musi się pobrać od nowa.
+        if (hadTypes) {
+            renderTypeCards();
+            load();
+            return;
+        }
+        rebuildComponents();
         render();
     }
 
@@ -753,23 +797,26 @@
             }
         });
 
-        // Kafelki typów — kilka naraz; pusty wybór = bez filtra. Wybór
-        // komponentów z ukrytych typów wypada z listy.
+        // Kafelki typów — kilka naraz; pusty wybór = bez filtra. Filtr typu
+        // liczy SERWER, więc zmiana wyboru = nowe zapytanie. Wybór komponentów
+        // z ukrytych typów wypada z listy.
         $('#workTypeCards').on('click', '[data-type]', function () {
             if (typeof root.commissionsToggleType !== 'function') return;
             const next = root.commissionsToggleType(state.types, $(this).attr('data-type'));
             if (next === null) return;
             state.types = next;
+            renderTypeCards();
             rebuildComponents();
-            render();
+            load();
         });
 
         // „Wyczyść filtr" w nagłówku grupy typów — wraca do stanu bez filtra typu.
         $('#workTypeCards').closest('.rx-stat-group').on('click', '[data-type-clear]', function () {
             if (!state.types.length) return;
             state.types = [];
+            renderTypeCards();
             rebuildComponents();
-            render();
+            load();
         });
 
         $('#workComponents').on('change', function () {

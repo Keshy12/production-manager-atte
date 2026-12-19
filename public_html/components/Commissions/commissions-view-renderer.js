@@ -23,7 +23,10 @@
  *
  * Kontrakt endpointu (form-encoded → JSON):
  *   states[]        string[]  active|completed|returned|cancelled
+ *                              (pusta lista = brak filtra statusu: wszystkie)
  *   states_set      1         zawsze — serwer ma wiedzieć, że statusy zarządza klient
+ *                              (jQuery nie wysyła pustej tablicy, więc to flaga
+ *                              odróżnia „pusty wybór" od „parametru brak")
  *   priorities[]    string[]  none|standard|urgent|critical
  *   receivers[]     int[]     id userów
  *   warehouse_from  int       0 = brak

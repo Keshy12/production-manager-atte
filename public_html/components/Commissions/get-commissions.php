@@ -17,9 +17,18 @@
  * Zasady:
  *   - brak `states_set` w POST  => domyślnie tylko status `active`
  *     (działa też dla "gołego" curl-a — nie tylko dla naszego frontu).
- *   - `states_set` obecne + `states[]` puste => brak ograniczenia statusu.
- *   - `is_cancelled = 0` tylko wtedy, gdy `cancelled` NIE jest wśród wybranych
- *     statusów (inaczej kafelek "Anulowane" zawsze pokazywałby 0).
+ *   - `states_set` obecne + `states[]` puste => BRAK filtra statusu: widać
+ *     WSZYSTKIE statusy (active, completed, returned, cancelled), więc nic
+ *     nie zawęża `cl.state` i NIE dokładamy `cl.is_cancelled = 0`.
+ *     To jest jedyny sposób odróżnienia "pusty wybór" od "parametru brak":
+ *     jQuery NIE wysyła pustej tablicy, więc `states[]` znika z POST-a —
+ *     o tym, że klient zarządza statusem, mówi wyłącznie flaga `states_set`.
+ *     Front zawsze wysyła `states_set=1`, więc pusty wybór kafelków statusu
+ *     = brak filtra (a nie domyślny zestaw).
+ *   - `states_set` obecne + `states[]` niepuste => dokładnie ta lista statusów.
+ *   - `is_cancelled = 0` tylko wtedy, gdy filtr statusu istnieje i `cancelled`
+ *     NIE jest wśród wybranych statusów (inaczej kafelek "Anulowane" zawsze
+ *     pokazywałby 0).
  *   - BEZ JOIN commission__receivers — join gubił zlecenia bez odbiorcy
  *     i duplikował wiersze. Używamy EXISTS (owner scope + filtr odbiorców).
  *   - non-admin widzi TYLKO swoje zlecenia: created_by = uid LUB jest
@@ -114,7 +123,15 @@ try {
         // Klient nie zarządza filtrem statusu => domyślnie tylko aktywne.
         $states = ['active'];
     }
-    $includeCancelledState = in_array('cancelled', $states, true);
+
+    // Pusty wybór statusów (przy `states_set`) = BRAK filtra statusu: lista
+    // obejmuje wszystkie statusy, w tym anulowane.
+    $noStateFilter = ($statesSet && empty($states));
+
+    // `is_cancelled = 0` dokładamy tylko przy istniejącym filtrze statusu,
+    // w którym nie ma `cancelled`. Bez filtra statusu anulowane mają być
+    // widoczne, więc warunku nie dodajemy wcale.
+    $includeCancelledState = $noStateFilter || in_array('cancelled', $states, true);
 
     // --- priorytety -----------------------------------------------------
     $priorities = [];
@@ -322,6 +339,8 @@ if ($restricted) {
         $commonConds[] = $typeCond;
     }
     $listConds = $commonConds;
+    // Bez filtra statusu i bez żadnego innego filtra (admin, tryb „admin")
+    // lista warunków bywa pusta — zapytanie dostaje wtedy `1=1`.
     if (!$includeCancelledState) {
         $listConds[] = "cl.is_cancelled = 0";
     }
@@ -343,7 +362,7 @@ if ($restricted) {
                 cl.device_type, cl.bom_id, cl.qty, cl.qty_produced, cl.qty_returned,
                 cl.state, cl.priority, cl.is_cancelled, cl.created_at
            FROM `commission__list` cl
-          WHERE " . implode(' AND ', $listConds) . "
+          WHERE " . (empty($listConds) ? '1=1' : implode(' AND ', $listConds)) . "
           ORDER BY " . $orderBy,
         \PDO::FETCH_ASSOC
     );
